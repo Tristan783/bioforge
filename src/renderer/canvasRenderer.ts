@@ -1,16 +1,22 @@
-import type { SimulationSnapshot } from '../shared/types';
+import type {
+  BiomeId,
+  HoveredCellInfo,
+  SimulationSnapshot,
+  TerrainData,
+  TerrainViewMode,
+} from '../shared/types';
 import { Camera2D } from './camera';
+import { buildTerrainCacheCanvas } from './terrainLayer';
 
 export interface RendererCallbacks {
   onZoomChange?: (zoom: number) => void;
+  onHoverCell?: (cell: HoveredCellInfo | null) => void;
 }
 
 /**
  * Moteur de rendu Canvas 2D natif (indépendant de React).
- *
- * Au Step 0, il affiche la zone du monde, une grille discrète et un repère central
- * animé par le "heartbeat" du Web Worker. Au Step 1, la carte procédurale viendra
- * remplacer cette grille.
+ * Step 1 : affiche la carte procédurale mise en cache (60 FPS fluides)
+ * et remonte les informations de la cellule survolée à l'observateur.
  */
 export class CanvasRenderer {
   private canvas: HTMLCanvasElement;
@@ -19,10 +25,16 @@ export class CanvasRenderer {
   private callbacks: RendererCallbacks;
 
   private snapshot: SimulationSnapshot | null = null;
+  private terrain: TerrainData | null = null;
+  private terrainCache: HTMLCanvasElement | null = null;
+  private viewMode: TerrainViewMode = 'biome';
+
   private rafId: number | null = null;
+  private resizeObserver: ResizeObserver | null = null;
   private viewportWidth = 0;
   private viewportHeight = 0;
-  private hasFittedOnce = false;
+  private lastWorldW = 0;
+  private lastWorldH = 0;
 
   // État du glisser-déposer (pan)
   private isDragging = false;
@@ -46,15 +58,49 @@ export class CanvasRenderer {
 
   setSnapshot(snapshot: SimulationSnapshot): void {
     this.snapshot = snapshot;
-    if (!this.hasFittedOnce && this.viewportWidth > 0 && this.viewportHeight > 0) {
+    if (
+      (snapshot.worldWidth !== this.lastWorldW || snapshot.worldHeight !== this.lastWorldH) &&
+      this.viewportWidth > 0 &&
+      this.viewportHeight > 0
+    ) {
+      this.lastWorldW = snapshot.worldWidth;
+      this.lastWorldH = snapshot.worldHeight;
       this.recenter();
-      this.hasFittedOnce = true;
+    }
+  }
+
+  setTerrain(terrain: TerrainData): void {
+    this.terrain = terrain;
+    this.terrainCache = buildTerrainCacheCanvas(terrain, this.viewMode);
+
+    const worldW = terrain.cols * terrain.cellSize;
+    const worldH = terrain.rows * terrain.cellSize;
+    if (
+      (worldW !== this.lastWorldW || worldH !== this.lastWorldH) &&
+      this.viewportWidth > 0 &&
+      this.viewportHeight > 0
+    ) {
+      this.lastWorldW = worldW;
+      this.lastWorldH = worldH;
+      this.recenter();
+    }
+  }
+
+  setViewMode(mode: TerrainViewMode): void {
+    if (this.viewMode === mode) return;
+    this.viewMode = mode;
+    if (this.terrain) {
+      this.terrainCache = buildTerrainCacheCanvas(this.terrain, this.viewMode);
     }
   }
 
   recenter(): void {
-    const worldW = this.snapshot?.worldWidth ?? 1600;
-    const worldH = this.snapshot?.worldHeight ?? 1000;
+    const worldW = this.terrain
+      ? this.terrain.cols * this.terrain.cellSize
+      : (this.snapshot?.worldWidth ?? 1440);
+    const worldH = this.terrain
+      ? this.terrain.rows * this.terrain.cellSize
+      : (this.snapshot?.worldHeight ?? 900);
     this.camera.fitWorld(worldW, worldH, this.viewportWidth, this.viewportHeight);
     this.callbacks.onZoomChange?.(this.camera.zoom);
   }
@@ -89,9 +135,14 @@ export class CanvasRenderer {
     ctx.fillStyle = '#090d14';
     ctx.fillRect(0, 0, w, h);
 
-    if (!this.snapshot) return;
+    const worldWidth = this.terrain
+      ? this.terrain.cols * this.terrain.cellSize
+      : (this.snapshot?.worldWidth ?? 0);
+    const worldHeight = this.terrain
+      ? this.terrain.rows * this.terrain.cellSize
+      : (this.snapshot?.worldHeight ?? 0);
 
-    const { worldWidth, worldHeight, heartbeatPhase, tick } = this.snapshot;
+    if (worldWidth <= 0 || worldHeight <= 0) return;
 
     // 2. Transformation caméra (monde -> écran)
     ctx.save();
@@ -99,61 +150,48 @@ export class CanvasRenderer {
     ctx.scale(this.camera.zoom, this.camera.zoom);
     ctx.translate(-this.camera.x, -this.camera.y);
 
-    // Surface du monde (Step 0 placeholder avant la carte procédurale du Step 1)
-    ctx.fillStyle = '#0f1722';
-    ctx.fillRect(0, 0, worldWidth, worldHeight);
-
-    // Grille de repère discrète
-    const gridSize = 100;
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
-    ctx.lineWidth = 1 / this.camera.zoom;
-    ctx.beginPath();
-    for (let x = gridSize; x < worldWidth; x += gridSize) {
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, worldHeight);
+    // 3. Dessin de la carte pré-rendue en pixels nets (sans flou bilinéaire)
+    if (this.terrainCache) {
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(this.terrainCache, 0, 0, worldWidth, worldHeight);
+    } else {
+      ctx.fillStyle = '#0f1722';
+      ctx.fillRect(0, 0, worldWidth, worldHeight);
     }
-    for (let y = gridSize; y < worldHeight; y += gridSize) {
-      ctx.moveTo(0, y);
-      ctx.lineTo(worldWidth, y);
-    }
-    ctx.stroke();
 
-    // Bordure du monde
-    ctx.strokeStyle = 'rgba(52, 211, 153, 0.45)';
-    ctx.lineWidth = 2 / this.camera.zoom;
+    // Cadre fin autour du terrarium
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+    ctx.lineWidth = 1.5 / this.camera.zoom;
     ctx.strokeRect(0, 0, worldWidth, worldHeight);
 
-    // Repère central "heartbeat" piloté par le Web Worker (confirme le pipeline temps réel)
-    const cx = worldWidth / 2;
-    const cy = worldHeight / 2;
-    const pulse = (Math.sin(heartbeatPhase) + 1) / 2; // [0..1]
-
-    ctx.beginPath();
-    ctx.arc(cx, cy, 26 + pulse * 18, 0, Math.PI * 2);
-    ctx.strokeStyle = `rgba(52, 211, 153, ${0.18 + pulse * 0.35})`;
-    ctx.lineWidth = 2 / this.camera.zoom;
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.arc(cx, cy, 8, 0, Math.PI * 2);
-    ctx.fillStyle = '#34d399';
-    ctx.fill();
-
-    // Légende discrète au centre du canevas Step 0
-    ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
-    ctx.font = '600 18px ui-sans-serif, system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('BioForge — Step 0 prêt', cx, cy + 68);
-
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.65)';
-    ctx.font = '13px ui-monospace, SFMono-Regular, monospace';
-    ctx.fillText(
-      `Monde ${worldWidth}×${worldHeight} · Web Worker actif · Tick #${tick}`,
-      cx,
-      cy + 92,
-    );
-
     ctx.restore();
+  }
+
+  private emitHoverAt(clientX: number, clientY: number): void {
+    if (!this.terrain || !this.callbacks.onHoverCell) return;
+
+    const rect = this.canvas.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    const world = this.camera.screenToWorld(sx, sy, this.viewportWidth, this.viewportHeight);
+
+    const col = Math.floor(world.x / this.terrain.cellSize);
+    const row = Math.floor(world.y / this.terrain.cellSize);
+
+    if (col < 0 || col >= this.terrain.cols || row < 0 || row >= this.terrain.rows) {
+      this.callbacks.onHoverCell(null);
+      return;
+    }
+
+    const idx = row * this.terrain.cols + col;
+    this.callbacks.onHoverCell({
+      col,
+      row,
+      biome: this.terrain.biomes[idx] as BiomeId,
+      elevation: this.terrain.elevation[idx],
+      temperature: this.terrain.temperature[idx],
+      humidity: this.terrain.humidity[idx],
+    });
   }
 
   private handleResize = (): void => {
@@ -170,9 +208,8 @@ export class CanvasRenderer {
     this.canvas.style.width = `${width}px`;
     this.canvas.style.height = `${height}px`;
 
-    if (!this.hasFittedOnce && this.snapshot) {
+    if (this.lastWorldW === 0 && (this.terrain || this.snapshot)) {
       this.recenter();
-      this.hasFittedOnce = true;
     }
   };
 
@@ -186,12 +223,21 @@ export class CanvasRenderer {
   };
 
   private handlePointerMove = (event: PointerEvent): void => {
-    if (!this.isDragging) return;
-    const dx = event.clientX - this.lastPointerX;
-    const dy = event.clientY - this.lastPointerY;
-    this.lastPointerX = event.clientX;
-    this.lastPointerY = event.clientY;
-    this.camera.panByScreenDelta(dx, dy);
+    if (this.isDragging) {
+      const dx = event.clientX - this.lastPointerX;
+      const dy = event.clientY - this.lastPointerY;
+      this.lastPointerX = event.clientX;
+      this.lastPointerY = event.clientY;
+      this.camera.panByScreenDelta(dx, dy);
+    } else {
+      this.emitHoverAt(event.clientX, event.clientY);
+    }
+  };
+
+  private handlePointerLeave = (): void => {
+    if (!this.isDragging) {
+      this.callbacks.onHoverCell?.(null);
+    }
   };
 
   private handlePointerUp = (event: PointerEvent): void => {
@@ -201,6 +247,7 @@ export class CanvasRenderer {
       this.canvas.releasePointerCapture(event.pointerId);
     }
     this.canvas.style.cursor = 'grab';
+    this.emitHoverAt(event.clientX, event.clientY);
   };
 
   private handleWheel = (event: WheelEvent): void => {
@@ -223,8 +270,13 @@ export class CanvasRenderer {
   private attachEvents(): void {
     this.canvas.style.cursor = 'grab';
     window.addEventListener('resize', this.handleResize);
+    if (typeof ResizeObserver !== 'undefined' && this.canvas.parentElement) {
+      this.resizeObserver = new ResizeObserver(() => this.handleResize());
+      this.resizeObserver.observe(this.canvas.parentElement);
+    }
     this.canvas.addEventListener('pointerdown', this.handlePointerDown);
     this.canvas.addEventListener('pointermove', this.handlePointerMove);
+    this.canvas.addEventListener('pointerleave', this.handlePointerLeave);
     this.canvas.addEventListener('pointerup', this.handlePointerUp);
     this.canvas.addEventListener('pointercancel', this.handlePointerUp);
     this.canvas.addEventListener('wheel', this.handleWheel, { passive: false });
@@ -232,8 +284,11 @@ export class CanvasRenderer {
 
   private detachEvents(): void {
     window.removeEventListener('resize', this.handleResize);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
     this.canvas.removeEventListener('pointermove', this.handlePointerMove);
+    this.canvas.removeEventListener('pointerleave', this.handlePointerLeave);
     this.canvas.removeEventListener('pointerup', this.handlePointerUp);
     this.canvas.removeEventListener('pointercancel', this.handlePointerUp);
     this.canvas.removeEventListener('wheel', this.handleWheel);

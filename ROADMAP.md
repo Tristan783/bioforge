@@ -20,15 +20,15 @@ Ce document découpe la construction de **BioForge** en étapes progressives. Ch
 
 ---
 
-## Step 1 — Génération procédurale du terrain
+## Step 1 — Génération procédurale du terrain *(Terminé)*
 
 **Objectif :** Remplacer la grille vide par une vraie carte naturelle organique générée à partir d'une graine RNG.
 
-- [ ] Implémenter un générateur de bruit procédural déterministe (Simplex/Perlin multi-octaves / fBm) dans `src/engine/`
-- [ ] Générer 3 couches physiques : **altitude**, **humidité**, **température**
-- [ ] Classer chaque cellule en biome (eau profonde, eau peu profonde, plage/sable, plaine, forêt, forêt dense, désert, montagne, neige)
-- [ ] Ajouter un **ombrage topographique** (relief subtil) et un cache de rendu (`offscreen canvas`)
-- [ ] Créer le **panneau de création de monde** (graine RNG saisissable ou aléatoire, taille, niveau de mer, relief, température, humidité) avec **aperçu instantané**
+- [x] Implémenter un générateur de bruit procédural déterministe (Simplex/Perlin multi-octaves / fBm) dans `src/engine/`
+- [x] Générer 3 couches physiques : **altitude**, **humidité**, **température**
+- [x] Classer chaque cellule en biome (eau profonde, eau peu profonde, plage/sable, plaine, forêt, forêt dense, désert, montagne, neige)
+- [x] Ajouter un **ombrage topographique** (relief subtil) et un cache de rendu (`offscreen canvas`)
+- [x] Créer le **panneau de création de monde** (graine RNG saisissable ou aléatoire, taille, niveau de mer, relief, température, humidité) avec **aperçu instantané**
 
 **Critère de validation :** Deux lancements avec la même graine produisent exactement la même carte ; la carte est belle, lisible et fluide à 60 FPS en zoomant et déplaçant la caméra.
 

@@ -2,10 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { CanvasRenderer } from './renderer/canvasRenderer';
 import {
   DEFAULT_SIMULATION_CONFIG,
+  resolveConfigDimensions,
+  type HoveredCellInfo,
+  type SimulationConfig,
   type SimulationSnapshot,
   type SimulationSpeed,
+  type TerrainViewMode,
 } from './shared/types';
 import { HudBar } from './ui/HudBar';
+import { TerrainProbeBadge } from './ui/TerrainProbeBadge';
+import { WorldCreatorPanel } from './ui/WorldCreatorPanel';
 import { SimulationWorkerClient } from './worker/workerClient';
 
 export function App() {
@@ -13,8 +19,12 @@ export function App() {
   const rendererRef = useRef<CanvasRenderer | null>(null);
   const workerRef = useRef<SimulationWorkerClient | null>(null);
 
+  const [config, setConfig] = useState<SimulationConfig>(DEFAULT_SIMULATION_CONFIG);
   const [snapshot, setSnapshot] = useState<SimulationSnapshot | null>(null);
   const [zoom, setZoom] = useState(1);
+  const [viewMode, setViewMode] = useState<TerrainViewMode>('biome');
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [hoveredCell, setHoveredCell] = useState<HoveredCellInfo | null>(null);
   const [workerError, setWorkerError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -23,6 +33,7 @@ export function App() {
 
     const renderer = new CanvasRenderer(canvas, {
       onZoomChange: (nextZoom) => setZoom(nextZoom),
+      onHoverCell: (cell) => setHoveredCell(cell),
     });
     rendererRef.current = renderer;
     renderer.start();
@@ -31,6 +42,9 @@ export function App() {
       onSnapshot: (nextSnapshot) => {
         renderer.setSnapshot(nextSnapshot);
         setSnapshot(nextSnapshot);
+      },
+      onTerrain: (nextTerrain) => {
+        renderer.setTerrain(nextTerrain);
       },
       onError: (message) => {
         setWorkerError(message);
@@ -46,6 +60,19 @@ export function App() {
       rendererRef.current = null;
     };
   }, []);
+
+  const handleChangeConfig = (partial: Partial<SimulationConfig>) => {
+    setConfig((prev) => {
+      const next = resolveConfigDimensions(partial, prev);
+      workerRef.current?.updateConfig(next);
+      return next;
+    });
+  };
+
+  const handleChangeViewMode = (mode: TerrainViewMode) => {
+    setViewMode(mode);
+    rendererRef.current?.setViewMode(mode);
+  };
 
   const handleTogglePlay = () => {
     if (!workerRef.current) return;
@@ -79,12 +106,25 @@ export function App() {
         <div className="h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.8)]" />
         <h1 className="text-sm font-semibold tracking-wide text-slate-100">BioForge</h1>
         <span className="rounded-md border border-slate-700/80 bg-slate-900/80 px-2 py-0.5 font-mono text-[11px] text-slate-400">
-          Step 0 · Socle
+          Step 1 · Terrain
         </span>
       </header>
 
+      {/* Panneau latéral rétractable de création du monde */}
+      <WorldCreatorPanel
+        open={panelOpen}
+        config={config}
+        viewMode={viewMode}
+        onToggleOpen={() => setPanelOpen((o) => !o)}
+        onChangeConfig={handleChangeConfig}
+        onChangeViewMode={handleChangeViewMode}
+      />
+
+      {/* Badge discret au survol d'une cellule */}
+      <TerrainProbeBadge cell={hoveredCell} />
+
       {workerError && (
-        <div className="fixed right-5 top-4 z-20 rounded-xl border border-rose-500/50 bg-rose-950/90 px-4 py-2 text-xs text-rose-200">
+        <div className="fixed right-5 top-16 z-20 rounded-xl border border-rose-500/50 bg-rose-950/90 px-4 py-2 text-xs text-rose-200">
           Erreur Worker : {workerError}
         </div>
       )}

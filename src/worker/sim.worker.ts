@@ -6,12 +6,6 @@ import {
   type SimulationSpeed,
 } from '../shared/types';
 
-/**
- * Web Worker exécutant le moteur BioForge en arrière-plan.
- * Il exécute jusqu'à N ticks par tranche selon la vitesse (×1 à ×50)
- * tout en limitant l'envoi de snapshots à ~60 Hz pour ne pas saturer l'écran.
- */
-
 interface WorkerGlobalScopeLike {
   postMessage: (message: WorkerToMainMessage) => void;
   addEventListener: (
@@ -27,7 +21,6 @@ let running = false;
 let speed: SimulationSpeed = 1;
 let loopTimer: ReturnType<typeof setInterval> | null = null;
 
-// Mesure réelle des ticks/seconde (TPS)
 let lastFrameTime = performance.now();
 let tickAccumulator = 0;
 let measuredTps = 0;
@@ -36,6 +29,13 @@ let ticksInWindow = 0;
 
 function post(message: WorkerToMainMessage): void {
   workerScope.postMessage(message);
+}
+
+function sendTerrain(): void {
+  post({
+    type: 'TERRAIN',
+    terrain: simulation.terrain,
+  });
 }
 
 function sendSnapshot(): void {
@@ -56,14 +56,12 @@ function startLoop(): void {
     if (!running) return;
 
     const now = performance.now();
-    // On borne dt à 100ms pour éviter une explosion de ticks si l'onglet était en veille
     const dtSeconds = Math.min((now - lastFrameTime) / 1000, 0.1);
     lastFrameTime = now;
 
     const targetTps = BASE_TICKS_PER_SECOND * speed;
     tickAccumulator += dtSeconds * targetTps;
 
-    // On exécute un lot de ticks dans cette tranche (~16ms)
     const ticksToRun = Math.min(Math.floor(tickAccumulator), 200);
     if (ticksToRun > 0) {
       tickAccumulator -= ticksToRun;
@@ -101,6 +99,15 @@ workerScope.addEventListener('message', (event) => {
         simulation.reset(msg.config);
         running = false;
         stopLoop();
+        sendTerrain();
+        sendSnapshot();
+        break;
+
+      case 'UPDATE_CONFIG':
+        simulation.reset(msg.config);
+        tickAccumulator = 0;
+        ticksInWindow = 0;
+        sendTerrain();
         sendSnapshot();
         break;
 
@@ -136,6 +143,7 @@ workerScope.addEventListener('message', (event) => {
         simulation.reset(msg.config);
         tickAccumulator = 0;
         ticksInWindow = 0;
+        sendTerrain();
         sendSnapshot();
         break;
     }
@@ -148,4 +156,5 @@ workerScope.addEventListener('message', (event) => {
 });
 
 post({ type: 'READY' });
+sendTerrain();
 sendSnapshot();

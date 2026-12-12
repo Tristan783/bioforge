@@ -26,7 +26,7 @@ export function HudBar({
   const speed = snapshot?.speed ?? 1;
   const tick = snapshot?.tick ?? 0;
   const tps = snapshot?.ticksPerSecond ?? 0;
-  const seed = snapshot?.seed ?? '—';
+  const seed = snapshot?.config.seed ?? '—';
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-5 z-10 flex justify-center px-4">

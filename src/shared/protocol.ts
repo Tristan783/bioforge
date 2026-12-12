@@ -1,8 +1,14 @@
-import type { SimulationConfig, SimulationSnapshot, SimulationSpeed } from './types';
+import type {
+  SimulationConfig,
+  SimulationSnapshot,
+  SimulationSpeed,
+  TerrainData,
+} from './types';
 
 /** Messages envoyés par le thread principal (UI) vers le Web Worker */
 export type MainToWorkerMessage =
   | { type: 'INIT'; config: SimulationConfig }
+  | { type: 'UPDATE_CONFIG'; config: Partial<SimulationConfig> }
   | { type: 'PLAY' }
   | { type: 'PAUSE' }
   | { type: 'STEP'; count?: number }
@@ -12,5 +18,6 @@ export type MainToWorkerMessage =
 /** Messages envoyés par le Web Worker vers le thread principal (UI + Rendu) */
 export type WorkerToMainMessage =
   | { type: 'READY' }
+  | { type: 'TERRAIN'; terrain: TerrainData }
   | { type: 'SNAPSHOT'; snapshot: SimulationSnapshot }
   | { type: 'ERROR'; message: string };

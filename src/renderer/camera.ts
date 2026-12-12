@@ -15,7 +15,7 @@ export class Camera2D {
   public readonly minZoom = 0.25;
   public readonly maxZoom = 6;
 
-  /** Centre la caméra sur le monde entier avec une petite marge visuelle. */
+  /** Cadrage plein écran centré sur le monde (sans bandes noires au démarrage). */
   fitWorld(worldWidth: number, worldHeight: number, viewportWidth: number, viewportHeight: number): void {
     this.x = worldWidth / 2;
     this.y = worldHeight / 2;
@@ -25,10 +25,9 @@ export class Camera2D {
       return;
     }
 
-    const padding = 80;
-    const scaleX = (viewportWidth - padding * 2) / worldWidth;
-    const scaleY = (viewportHeight - padding * 2) / worldHeight;
-    this.zoom = this.clampZoom(Math.min(scaleX, scaleY));
+    const scaleX = viewportWidth / worldWidth;
+    const scaleY = viewportHeight / worldHeight;
+    this.zoom = this.clampZoom(Math.max(scaleX, scaleY));
   }
 
   /** Déplace la caméra d'un décalage exprimé en pixels écran. */
