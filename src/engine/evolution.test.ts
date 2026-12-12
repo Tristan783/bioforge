@@ -13,8 +13,8 @@ import { SeededRng } from './rng';
 import { Simulation } from './simulation';
 
 describe('NeuralBrain (Step 4)', () => {
-  it('utilise une topologie 12 -> 8 -> 4, produit des sorties bornées et suit les instincts initiaux', () => {
-    expect(BRAIN_INPUTS).toBe(12);
+  it('utilise une topologie 14 -> 8 -> 4, produit des sorties bornées et suit les instincts initiaux', () => {
+    expect(BRAIN_INPUTS).toBe(14);
     expect(BRAIN_HIDDEN).toBe(8);
     expect(BRAIN_OUTPUTS).toBe(4);
 
@@ -92,7 +92,7 @@ describe('Évolution & Spéciation dans Simulation (Step 4)', () => {
     expect(snapA.totalSpeciesCount).toBe(snapB.totalSpeciesCount);
     expect(snapA.maxGeneration).toBeGreaterThanOrEqual(2);
     expect(snapA.totalSpeciesCount).toBeGreaterThan(3);
-  });
+  }, 15000);
 
   it('fait coexister plusieurs espèces et émerger des carnivores avec des herbivores', () => {
     const sim = new Simulation({

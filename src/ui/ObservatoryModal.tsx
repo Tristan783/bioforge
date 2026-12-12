@@ -152,6 +152,8 @@ function MultiLineSvgChart({
   );
 }
 
+const MAJOR_LINEAGE_MIN_BORN = 10;
+
 function PhylogeneticTreeChart({
   species,
   currentTick,
@@ -159,6 +161,8 @@ function PhylogeneticTreeChart({
   species: SpeciesSummary[];
   currentTick: number;
 }) {
+  const [showAllSpecies, setShowAllSpecies] = useState(false);
+
   if (species.length === 0) {
     return (
       <div className="flex h-64 items-center justify-center rounded-xl border border-slate-800 bg-slate-950/60 text-xs text-slate-400">
@@ -167,9 +171,31 @@ function PhylogeneticTreeChart({
     );
   }
 
+  let visibleSpecies = species;
+  if (!showAllSpecies) {
+    const byId = new Map<number, SpeciesSummary>(species.map((sp) => [sp.id, sp]));
+    const keepIds = new Set<number>();
+
+    const markWithAncestors = (sp: SpeciesSummary) => {
+      let cur: SpeciesSummary | undefined = sp;
+      while (cur && !keepIds.has(cur.id)) {
+        keepIds.add(cur.id);
+        cur = cur.parentId !== null ? byId.get(cur.parentId) : undefined;
+      }
+    };
+
+    for (const sp of species) {
+      if (sp.livingCount > 0 || sp.parentId === null || sp.totalBorn >= MAJOR_LINEAGE_MIN_BORN) {
+        markWithAncestors(sp);
+      }
+    }
+
+    visibleSpecies = species.filter((sp) => keepIds.has(sp.id));
+  }
+
   // Ordonner l'arbre en DFS pour placer les espèces filles juste sous leur parente
   const childrenMap = new Map<number | null, SpeciesSummary[]>();
-  for (const sp of species) {
+  for (const sp of visibleSpecies) {
     const key = sp.parentId;
     const list = childrenMap.get(key) ?? [];
     list.push(sp);
@@ -193,7 +219,7 @@ function PhylogeneticTreeChart({
   for (const root of childrenMap.get(null) ?? []) {
     visit(root, 0);
   }
-  for (const sp of species) {
+  for (const sp of visibleSpecies) {
     visit(sp, 0);
   }
 
@@ -211,10 +237,46 @@ function PhylogeneticTreeChart({
   const maxT = Math.max(600, currentTick);
 
   const toX = (t: number) => padL + (Math.min(maxT, Math.max(0, t)) / maxT) * plotW;
+  const hiddenCount = species.length - visibleSpecies.length;
 
   return (
-    <div className="max-h-96 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/70 p-2">
-      <svg viewBox={`0 0 ${width} ${height}`} className="w-full">
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+        <span>
+          {showAllSpecies
+            ? `Toutes les espèces enregistrées : ${species.length}`
+            : `Lignées majeures affichées : ${visibleSpecies.length} / ${species.length}${
+                hiddenCount > 0 ? ` (${hiddenCount} micro-espèces éphémères masquées)` : ''
+              }`}
+        </span>
+        <div className="flex items-center gap-1 rounded-lg bg-slate-950/80 p-0.5">
+          <button
+            type="button"
+            onClick={() => setShowAllSpecies(false)}
+            className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
+              !showAllSpecies
+                ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            Lignées majeures
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowAllSpecies(true)}
+            className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
+              showAllSpecies
+                ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            Toutes ({species.length})
+          </button>
+        </div>
+      </div>
+
+      <div className="max-h-96 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/70 p-2">
+        <svg viewBox={`0 0 ${width} ${height}`} className="w-full">
         {/* Repères temporels verticaux */}
         {[0, 0.25, 0.5, 0.75, 1].map((r) => {
           const t = maxT * r;
@@ -300,12 +362,13 @@ function PhylogeneticTreeChart({
                 y={y + 3}
                 className={`font-mono text-[9.5px] ${alive ? 'fill-emerald-300' : 'fill-slate-500'}`}
               >
-                {alive ? `${sp.livingCount} viv.` : '† éteinte'}
+                {alive ? `${sp.livingCount} viv.` : `† (${sp.totalBorn})`}
               </text>
             </g>
           );
         })}
-      </svg>
+        </svg>
+      </div>
     </div>
   );
 }

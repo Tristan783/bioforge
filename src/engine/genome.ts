@@ -52,14 +52,17 @@ export function createInitialGenome(
   let optimalTemp = baseTemp + rng.range(-3, 3);
 
   if (nicheIndex === 0) {
+    size = rng.range(3.8, 4.7);
+    maxSpeed = rng.range(0.9, 1.12);
     diet = rng.range(0.04, 0.16);
     optimalTemp = baseTemp + 4.5 + rng.range(-1.5, 1.5);
   } else if (nicheIndex === 1) {
-    size = rng.range(4.6, 5.7);
+    size = rng.range(5.5, 6.6);
+    maxSpeed = rng.range(0.7, 0.92);
     diet = rng.range(0.06, 0.2);
     optimalTemp = baseTemp - 5.5 + rng.range(-1.5, 1.5);
   } else if (nicheIndex === 2) {
-    size = rng.range(4.7, 5.7);
+    size = rng.range(4.8, 5.8);
     maxSpeed = rng.range(0.96, 1.14);
     diet = rng.range(0.6, 0.74);
     optimalTemp = baseTemp + rng.range(-2, 2);

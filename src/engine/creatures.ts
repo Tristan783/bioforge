@@ -95,6 +95,40 @@ function isHabitableLand(biome: BiomeId): boolean {
   );
 }
 
+/** Capacité de réserves énergétiques proportionnelle à la masse corporelle (stratégie K). */
+export function computeMaxEnergy(size: number): number {
+  return 0.55 + Math.pow(size / 4.8, 2.35) * 1.1;
+}
+
+/** Longévité accrue pour les grands organismes. */
+function computeMaxAge(size: number, rng: SeededRng): number {
+  return Math.round(rng.int(10500, 15500) * (0.72 + (size / 5.0) * 0.42));
+}
+
+/**
+ * Rendement nutritionnel selon le type de plante et la taille corporelle.
+ * Retourne 0 si la ressource est physiquement inaccessible pour cette taille :
+ * - kind=0 (herbes/baies basses) : réservées aux petits/moyens (size < 6.0)
+ * - kind=1 (grands buissons/arbres vivaces) : réservés aux moyens/grands (size >= 4.7)
+ * - kind=2 (plantes arides/côtières) : accessibles à toutes les tailles
+ */
+export function computePlantGainFactor(size: number, kind: 0 | 1 | 2): number {
+  if (kind === 1) {
+    if (size < 4.7) return 0;
+    const t = Math.min(1, (size - 4.7) / 1.6);
+    return 0.48 + t * 0.87;
+  }
+  if (kind === 2) {
+    return 0.78;
+  }
+  if (size >= 6.0) return 0;
+  if (size <= 4.8) {
+    return 0.68;
+  }
+  const fade = 1 - (size - 4.8) / 1.2;
+  return 0.24 + fade * 0.44;
+}
+
 /**
  * Système évolutif des créatures (Step 4 — 100 % pur et déterministe).
  * Boucles d'indexation sans allocation pour tenir ×50 de façon fluide,
@@ -227,7 +261,7 @@ export class CreatureSystem {
       const genome = mutateGenome(sp.founderGenome, 0.22, 0.12, rng);
       genome.hue = (sp.hue + rng.range(-6, 6) + 360) % 360;
       const brain = mutateBrain(sp.founderBrain, 0.1, 0.1, rng);
-      const maxEnergy = 1.0 + (genome.size / 5.0) * 0.65;
+      const maxEnergy = computeMaxEnergy(genome.size);
 
       sp.totalBorn += 1;
 
@@ -240,9 +274,9 @@ export class CreatureSystem {
         energy: maxEnergy * rng.range(0.58, 0.8),
         maxEnergy,
         age: rng.int(0, 400),
-        maxAge: rng.int(9000, 15000),
+        maxAge: computeMaxAge(genome.size, rng),
         swimPhase: rng.range(0, Math.PI * 2),
-        reproCooldown: rng.int(80, 220),
+        reproCooldown: rng.int(110, 260),
         attackCooldown: 0,
         genome,
         brain,
@@ -298,7 +332,8 @@ export class CreatureSystem {
     const plantList = plants.list;
     for (let i = 0; i < plantList.length; i += 1) {
       const p = plantList[i];
-      if (p.energy > 0.04) {
+      const edible = p.kind === 1 ? p.energy >= 0.28 : p.energy > 0.04;
+      if (edible) {
         this.plantGrid.insert(p.x, p.y, i);
       }
     }
@@ -390,9 +425,10 @@ export class CreatureSystem {
         else waterAlert = i % 2 === 0 ? 1 : -1;
       }
 
-      // 3. Perception des plantes (boucle directe sans closure)
+      // 3. Perception des plantes (boucle directe sans closure, scorée par rendement/distance)
       let bestPlantIdx = -1;
       let bestPlantDistSq = visionSq;
+      let bestPlantScore = 0;
       let bestPlantRelAngle = 0;
 
       if (g.diet < 0.55 && c.energy < c.maxEnergy * 0.92) {
@@ -408,16 +444,25 @@ export class CreatureSystem {
             for (let b = 0; b < bucket.length; b += 1) {
               const pIdx = bucket[b];
               const p = plantList[pIdx];
-              if (p.energy <= 0.04) continue;
+              const edible = p.kind === 1 ? p.energy >= 0.28 : p.energy > 0.04;
+              if (!edible) continue;
+              const gainFactor = computePlantGainFactor(g.size, p.kind);
+              if (gainFactor <= 0) continue;
               const dx = p.x - c.x;
               const dy = p.y - c.y;
               const d2 = dx * dx + dy * dy;
-              if (d2 >= bestPlantDistSq) continue;
+              if (d2 >= visionSq) continue;
               const rel = normalizeAngle(Math.atan2(dy, dx) - c.angle);
               if (Math.abs(rel) <= halfFov || d2 < closeSenseSq) {
-                bestPlantDistSq = d2;
-                bestPlantIdx = pIdx;
-                bestPlantRelAngle = rel;
+                const dist = Math.sqrt(d2);
+                const avail = p.kind === 1 ? p.energy - 0.1 : p.energy;
+                const score = (avail * gainFactor) / (dist + 14);
+                if (score > bestPlantScore) {
+                  bestPlantScore = score;
+                  bestPlantDistSq = d2;
+                  bestPlantIdx = pIdx;
+                  bestPlantRelAngle = rel;
+                }
               }
             }
           }
@@ -548,7 +593,7 @@ export class CreatureSystem {
       const idxRight = getCellIndexAt(terrain, c.x - sinA * gradProbe, c.y + cosA * gradProbe);
       const idxLeft = getCellIndexAt(terrain, c.x + sinA * gradProbe, c.y - cosA * gradProbe);
 
-      // 6. Évaluation du cerveau neuronal (12 entrées)
+      // 6. Évaluation du cerveau neuronal (14 entrées dont photopériode saisonnière)
       const inputs = c.lastInputs;
       inputs[BrainInput.PlantProx] =
         bestPlantIdx >= 0 ? 1 - Math.sqrt(bestPlantDistSq) / visionRange : 0;
@@ -577,6 +622,9 @@ export class CreatureSystem {
         -1,
         Math.min(1, (terrain.elevation[idxAhead] - terrain.elevation[idxBehind]) / 0.12),
       );
+      const seasonRad = season.yearProgress * Math.PI * 2;
+      inputs[BrainInput.SeasonSin] = Math.sin(seasonRad);
+      inputs[BrainInput.SeasonCos] = Math.cos(seasonRad);
 
       evaluateBrain(c.brain, inputs, c.lastHidden, c.lastOutputs);
 
@@ -607,7 +655,7 @@ export class CreatureSystem {
       const huntBurst = canHunt && meatProx > 0.1 ? 1.0 + (g.diet - 0.55) * 0.16 : 1.0;
       const fleeBurst = hasDanger ? 1.24 : 1.0;
       const speedBurst = Math.max(huntBurst, fleeBurst);
-      const desiredSpeed = g.maxSpeed * speedBurst * (0.18 + 0.82 * thrustOut) * terrainSpeedMult;
+      const desiredSpeed = g.maxSpeed * speedBurst * (0.03 + 0.97 * thrustOut) * terrainSpeedMult;
       c.speed += (desiredSpeed - c.speed) * 0.3;
 
       const nx = Math.min(worldW - margin, Math.max(margin, c.x + Math.cos(c.angle) * c.speed));
@@ -629,13 +677,18 @@ export class CreatureSystem {
       const plantEfficiency = Math.pow(Math.max(0, 1 - g.diet / 0.55), 1.35) * thermalMatch;
       const meatEfficiency = Math.pow(Math.max(0, (g.diet - 0.2) / 0.8), 1.15);
 
-      // 8a. Plante (uniquement sous le seuil 0.55)
+      // 8a. Plante (uniquement sous le seuil 0.55, avec rendement différencié selon taille et type)
       if (bestPlantIdx >= 0 && wantsBite && g.diet < 0.55) {
         const eatRange = g.size + 3.2;
         if (bestPlantDistSq <= eatRange * eatRange) {
-          const harvested = plants.consumePlant(bestPlantIdx);
-          if (harvested > 0) {
-            c.energy = Math.min(c.maxEnergy, c.energy + harvested * 0.68 * plantEfficiency);
+          const targetPlant = plantList[bestPlantIdx];
+          const plantKind = targetPlant ? targetPlant.kind : 0;
+          const gainFactor = computePlantGainFactor(g.size, plantKind);
+          if (gainFactor > 0) {
+            const harvested = plants.consumePlant(bestPlantIdx);
+            if (harvested > 0) {
+              c.energy = Math.min(c.maxEnergy, c.energy + harvested * gainFactor * plantEfficiency);
+            }
           }
         }
       }
@@ -666,20 +719,27 @@ export class CreatureSystem {
         }
       }
 
-      // 9. Métabolisme continu (taille + vitesse + vision + inconfort thermique + coût prédateur)
-      const sizeFactor = Math.pow(g.size / 4.8, 1.35);
-      const baseCost = 0.00024 * sizeFactor * (1 + g.diet * 0.85);
-      const moveCost = 0.00034 * c.speed * c.speed * sizeFactor * terrainEnergyMult;
+      // 9. Métabolisme continu (taille + vitesse + vision + économie au repos + inconfort thermique)
+      const sizeFactor = Math.pow(g.size / 4.8, 1.18);
+      const speedRatio = Math.min(1, c.speed / Math.max(0.1, g.maxSpeed));
+      const restFactor = 0.45 + 0.55 * Math.pow(speedRatio, 0.7);
+      const baseCost = 0.00022 * sizeFactor * (1 + g.diet * 0.85) * restFactor;
+      const moveCost = 0.00044 * c.speed * c.speed * sizeFactor * terrainEnergyMult;
       const visionCost = 0.00003 * (g.visionRange / 72);
       const tempGap = Math.max(0, Math.abs(localTemp - g.optimalTemp) - 7);
-      const thermalCost = tempGap * 0.000032;
+      const coldRestRelief =
+        localTemp < g.optimalTemp
+          ? 1 - 0.4 * Math.max(0, 1 - speedRatio / 0.35)
+          : 1;
+      const thermalCost = tempGap * 0.000032 * coldRestRelief;
 
       c.energy -= baseCost + moveCost + visionCost + thermalCost;
 
-      // 10. Reproduction avec mutations et spéciation (rythme r/K : proies plus prolifiques que prédateurs)
-      const reproThreshold = c.maxEnergy * (0.62 + g.diet * 0.07);
-      const fallbackThreshold = c.maxEnergy * (0.68 + g.diet * 0.03);
-      const cooldownTicks = Math.round(195 + g.diet * 380);
+      // 10. Reproduction r/K avec mutations et spéciation (grands plus lents à se reproduire)
+      const sizeReproScale = 0.75 + Math.pow(g.size / 4.8, 1.45) * 0.55;
+      const reproThreshold = c.maxEnergy * (0.65 + g.diet * 0.06);
+      const fallbackThreshold = c.maxEnergy * (0.75 + g.diet * 0.03);
+      const cooldownTicks = Math.round((270 + g.diet * 380) * sizeReproScale);
 
       if (
         c.energy >= reproThreshold &&
@@ -701,7 +761,7 @@ export class CreatureSystem {
           tick,
           rng,
         );
-        const childMaxEnergy = 1.0 + (childGenome.size / 5.0) * 0.65;
+        const childMaxEnergy = computeMaxEnergy(childGenome.size);
 
         const spawnAngle = normalizeAngle(c.angle + Math.PI + rng.range(-0.35, 0.35));
         const offset = (g.size + childGenome.size) * 0.75;
@@ -718,7 +778,7 @@ export class CreatureSystem {
           energy: Math.min(childMaxEnergy, childEnergy),
           maxEnergy: childMaxEnergy,
           age: 0,
-          maxAge: rng.int(9000, 15000),
+          maxAge: computeMaxAge(childGenome.size, rng),
           swimPhase: rng.range(0, Math.PI * 2),
           reproCooldown: cooldownTicks,
           attackCooldown: 12,

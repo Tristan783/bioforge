@@ -17,7 +17,7 @@ import {
 } from './shared/types';
 import { downloadWorldFile, readFileAsText } from './storage/fileIO';
 import { buildShareUrl, decodeConfigFromSearch } from './storage/shareUrl';
-import { buildSaveFilename, parseBioForgeJson } from './storage/validation';
+import { buildSaveFilename, parseBioForgeJson, validateSerializedWorld } from './storage/validation';
 import {
   AUTOSAVE_ID,
   buildWorldMeta,
@@ -261,14 +261,15 @@ export function App() {
           const autosave = await loadWorldFromDb(AUTOSAVE_ID);
           if (disposed) return;
           if (autosave?.state) {
+            const validatedState = validateSerializedWorld(autosave.state);
             const restoredConfig = resolveConfigDimensions(
-              autosave.state.config,
+              validatedState.config,
               DEFAULT_SIMULATION_CONFIG,
             );
             setConfig(restoredConfig);
-            lastAutosavedTickRef.current = autosave.state.tick;
+            lastAutosavedTickRef.current = validatedState.tick;
             setLastAutosaveAt(autosave.meta.savedAt);
-            workerClient.loadState(autosave.state);
+            workerClient.loadState(validatedState);
             startupReadyRef.current = true;
             showToast(
               'success',
@@ -477,8 +478,9 @@ export function App() {
         showToast('error', 'Sauvegarde introuvable dans IndexedDB.');
         return;
       }
+      const validatedState = validateSerializedWorld(record.state);
       applyLoadedWorldState(
-        record.state,
+        validatedState,
         `Monde « ${record.meta.name} » chargé (en pause, tick ${record.meta.tick.toLocaleString('fr-FR')}).`,
       );
     } catch (err) {
@@ -609,7 +611,7 @@ export function App() {
         <div className="h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.8)]" />
         <h1 className="text-sm font-semibold tracking-wide text-slate-100">BioForge</h1>
         <span className="rounded-md border border-slate-700/80 bg-slate-900/80 px-2 py-0.5 font-mono text-[11px] text-slate-400">
-          Step 6 · Persistance
+          Step 7 · Écosystème
         </span>
       </header>
 

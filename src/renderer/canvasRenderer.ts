@@ -398,10 +398,14 @@ export class CanvasRenderer {
     const buf = snapshot.plantBuffer;
     const count = snapshot.plantCount;
     const isAutumn = snapshot.season.season === 'autumn';
+    const isWinter = snapshot.season.season === 'winter';
 
-    const fillColors = isAutumn
-      ? ['#9eb84c', '#c98838', '#869952']
-      : ['#5cd16b', '#229954', '#7ea858'];
+    const fillColors = isWinter
+      ? ['#6f9f6c', '#3d695b', '#738d58']
+      : isAutumn
+        ? ['#9eb84c', '#c98838', '#869952']
+        : ['#5cd16b', '#1f8a4c', '#7ea858'];
+    const berryColor = isWinter ? '#93c5fd' : isAutumn ? '#f59e0b' : '#f472b6';
     const coreColor = isAutumn ? '#f6d57a' : '#bef264';
 
     for (let i = 0; i < count; i += 1) {
@@ -411,19 +415,29 @@ export class CanvasRenderer {
       const energy = buf[base + 2];
       const kind = buf[base + 3] | 0;
 
-      const radius = 1.35 + energy * 2.1;
+      const radius =
+        kind === 1
+          ? 1.75 + energy * 2.4
+          : kind === 2
+            ? 1.3 + energy * 1.8
+            : 1.2 + energy * 1.7;
 
       ctx.fillStyle = 'rgba(10, 20, 14, 0.28)';
       ctx.beginPath();
       ctx.arc(x + 0.7, y + 0.8, radius, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = fillColors[kind] ?? fillColors[0];
+      ctx.fillStyle = kind === 1 && energy < 0.28 ? '#3e4c44' : (fillColors[kind] ?? fillColors[0]);
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, Math.PI * 2);
       ctx.fill();
 
-      if (energy > 0.72) {
+      if (kind === 1 && energy > 0.52) {
+        ctx.fillStyle = berryColor;
+        ctx.beginPath();
+        ctx.arc(x + radius * 0.25, y - radius * 0.22, radius * 0.3, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (kind !== 1 && energy > 0.72) {
         ctx.fillStyle = coreColor;
         ctx.beginPath();
         ctx.arc(x - radius * 0.2, y - radius * 0.2, radius * 0.36, 0, Math.PI * 2);

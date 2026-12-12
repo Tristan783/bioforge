@@ -38,22 +38,22 @@ function activationColor(value: number): string {
 
 function NeuralNetworkSvg({ creature }: { creature: InspectedCreatureDetail }) {
   const width = 304;
-  const height = 246;
+  const height = 282;
   const xIn = 104;
   const xHid = 186;
   const xOut = 252;
 
   const inPos = Array.from({ length: BRAIN_INPUTS }, (_, i) => ({
     x: xIn,
-    y: 16 + i * 19.5,
+    y: 16 + i * 19,
   }));
   const hidPos = Array.from({ length: BRAIN_HIDDEN }, (_, h) => ({
     x: xHid,
-    y: 26 + h * 27.5,
+    y: 34 + h * 30,
   }));
   const outPos = Array.from({ length: BRAIN_OUTPUTS }, (_, o) => ({
     x: xOut,
-    y: 48 + o * 48,
+    y: 58 + o * 54,
   }));
 
   return (

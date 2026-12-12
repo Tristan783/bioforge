@@ -1,12 +1,12 @@
 import type { SerializedBrain } from '../shared/types';
 import type { SeededRng } from './rng';
 
-export const BRAIN_INPUTS = 12;
+export const BRAIN_INPUTS = 14;
 export const BRAIN_HIDDEN = 8;
 export const BRAIN_OUTPUTS = 4;
 
 /**
- * Index des 12 entrées sensorielles :
+ * Index des 14 entrées sensorielles :
  * 0: proximité plante [0..1]
  * 1: angle relatif plante [-1..1]
  * 2: proximité proie / carcasse [0..1]
@@ -19,6 +19,8 @@ export const BRAIN_OUTPUTS = 4;
  * 9: gradient thermique avant [-1..1] (+ = plus chaud devant)
  * 10: gradient thermique latéral [-1..1] (+ = plus chaud à droite)
  * 11: pente d'altitude avant [-1..1] (+ = montée devant, - = descente)
+ * 12: signal saisonnier sin (photopériode [-1..1])
+ * 13: signal saisonnier cos (photopériode [-1..1])
  */
 export const enum BrainInput {
   PlantProx = 0,
@@ -33,6 +35,8 @@ export const enum BrainInput {
   TempGradForward = 9,
   TempGradRight = 10,
   ElevGradForward = 11,
+  SeasonSin = 12,
+  SeasonCos = 13,
 }
 
 export const BRAIN_INPUT_LABELS: readonly string[] = [
@@ -48,6 +52,8 @@ export const BRAIN_INPUT_LABELS: readonly string[] = [
   'Grad. temp. avant',
   'Grad. temp. droite',
   'Pente altitude',
+  'Saison (sin)',
+  'Saison (cos)',
 ];
 
 /**

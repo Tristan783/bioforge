@@ -303,7 +303,7 @@ export const PLANT_STRIDE = 4; // [x, y, energy, kind]
 export const CREATURE_STRIDE = 11; // [x, y, angle, size, energyRatio, hue, swimPhase, diet, id, visionRange, visionFov]
 export const CARCASS_STRIDE = 3; // [x, y, decayRatio]
 
-export const SAVE_FORMAT_VERSION = 1 as const;
+export const SAVE_FORMAT_VERSION = 2 as const;
 
 export interface SerializedBrain {
   wIH: number[];

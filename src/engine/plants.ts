@@ -92,11 +92,21 @@ export class PlantSystem {
     if (fertility <= 0) return false;
 
     const localTemp = terrain.temperature[cellIdx] + season.temperatureOffset;
-    if (localTemp < 1 || localTemp > 42) return false;
-
-    if (rng.next() > fertility) return false;
-
     const biome = terrain.biomes[cellIdx] as BiomeId;
+    const kind = getPlantKindForBiome(biome);
+
+    if (kind === 2) {
+      if (localTemp < -6 || localTemp > 46) return false;
+    } else if (kind === 1) {
+      if (localTemp < -2 || localTemp > 42) return false;
+    } else if (localTemp < 1 || localTemp > 42) {
+      return false;
+    }
+
+    // Les buissons forestiers vivaces (kind=1) sont plus rares et demandent plus de sélectivité
+    const spawnProb = kind === 1 ? fertility * 0.55 : fertility;
+    if (rng.next() > spawnProb) return false;
+
     const x = (col + 0.15 + rng.next() * 0.7) * terrain.cellSize;
     const y = (row + 0.15 + rng.next() * 0.7) * terrain.cellSize;
 
@@ -108,9 +118,9 @@ export class PlantSystem {
       cellIdx,
       energy: initialEnergy,
       age: 0,
-      maxAge: rng.int(4200, 10500),
-      kind: getPlantKindForBiome(biome),
-      seedCooldown: rng.int(240, 600),
+      maxAge: kind === 1 ? rng.int(12000, 22000) : rng.int(4200, 10500),
+      kind,
+      seedCooldown: kind === 1 ? rng.int(540, 1080) : rng.int(240, 600),
     });
 
     return true;
@@ -135,7 +145,7 @@ export class PlantSystem {
     const plants = this.plants;
     const { cols, rows, cellSize } = terrain;
 
-    // 1. Croissance, vieillissement, gel hivernal et essaimage
+    // 1. Croissance, vieillissement, gel hivernal / dormance et essaimage
     let writeIdx = 0;
     const currentLen = plants.length;
 
@@ -149,34 +159,85 @@ export class PlantSystem {
       const localTemp = terrain.temperature[p.cellIdx] + season.temperatureOffset;
       const fertility = this.getCellFertility(terrain, p.cellIdx);
 
-      if (localTemp < 1.5 || localTemp > 41) {
-        // Gel hivernal ou canicule extrême : la plante dépérit progressivement
-        const coldSeverity = localTemp < 1.5 ? Math.min(1, (1.5 - localTemp) / 8) : 0.6;
-        p.energy -= (0.0012 + coldSeverity * 0.0028) * stepTicks;
-      } else {
-        // Croissance normale selon fertilité + saison + confort thermique
-        const tempComfort = 1 - Math.min(1, Math.abs(localTemp - 19) / 22);
-        const growth =
-          0.00055 * fertility * season.growthFactor * (0.35 + 0.65 * tempComfort) * stepTicks;
-        p.energy = Math.min(1, p.energy + growth);
+      if (p.kind === 1) {
+        // Buissons forestiers vivaces : entrent en dormance en hiver (plancher à 0.38) sans mourir
+        if (localTemp < 1.5 || localTemp > 41) {
+          if (p.energy > 0.38) {
+            p.energy = Math.max(0.38, p.energy - 0.00055 * stepTicks);
+          }
+        } else {
+          const tempComfort = 1 - Math.min(1, Math.abs(localTemp - 18) / 23);
+          const growth =
+            0.00038 * fertility * season.growthFactor * (0.35 + 0.65 * tempComfort) * stepTicks;
+          p.energy = Math.min(1, p.energy + growth);
 
-        // Essaimage local quand la plante est mûre
-        if (
-          p.energy >= 0.85 &&
-          p.seedCooldown <= 0 &&
-          plants.length < this.maxPlants &&
-          season.growthFactor > 0.35
-        ) {
-          p.seedCooldown = rng.int(360, 780);
-          const angle = rng.next() * Math.PI * 2;
-          const dist = (3 + rng.next() * 9) * cellSize;
-          const childCol = Math.floor((p.x + Math.cos(angle) * dist) / cellSize);
-          const childRow = Math.floor((p.y + Math.sin(angle) * dist) / cellSize);
-          this.trySpawnAtCell(terrain, childCol, childRow, rng, season, 0.18);
+          if (
+            p.energy >= 0.88 &&
+            p.seedCooldown <= 0 &&
+            plants.length < this.maxPlants &&
+            season.growthFactor > 0.4
+          ) {
+            p.seedCooldown = rng.int(540, 1080);
+            const angle = rng.next() * Math.PI * 2;
+            const dist = (4 + rng.next() * 10) * cellSize;
+            const childCol = Math.floor((p.x + Math.cos(angle) * dist) / cellSize);
+            const childRow = Math.floor((p.y + Math.sin(angle) * dist) / cellSize);
+            this.trySpawnAtCell(terrain, childCol, childRow, rng, season, 0.2);
+          }
+        }
+      } else if (p.kind === 2) {
+        // Plantes arides : tolèrent des températures extrêmes (-6°C .. 46°C), pousse lente
+        if (localTemp < -6 || localTemp > 46) {
+          p.energy -= 0.0012 * stepTicks;
+        } else {
+          const tempComfort = 1 - Math.min(1, Math.abs(localTemp - 24) / 28);
+          const growth =
+            0.00032 * fertility * (0.45 + 0.55 * season.growthFactor) * (0.4 + 0.6 * tempComfort) * stepTicks;
+          p.energy = Math.min(1, p.energy + growth);
+
+          if (
+            p.energy >= 0.85 &&
+            p.seedCooldown <= 0 &&
+            plants.length < this.maxPlants &&
+            season.growthFactor > 0.3
+          ) {
+            p.seedCooldown = rng.int(420, 860);
+            const angle = rng.next() * Math.PI * 2;
+            const dist = (3 + rng.next() * 9) * cellSize;
+            const childCol = Math.floor((p.x + Math.cos(angle) * dist) / cellSize);
+            const childRow = Math.floor((p.y + Math.sin(angle) * dist) / cellSize);
+            this.trySpawnAtCell(terrain, childCol, childRow, rng, season, 0.18);
+          }
+        }
+      } else {
+        // Herbes et fleurs de plaine (kind = 0) : poussent vite mais dépérissent au gel hivernal
+        if (localTemp < 1.5 || localTemp > 41) {
+          const coldSeverity = localTemp < 1.5 ? Math.min(1, (1.5 - localTemp) / 8) : 0.6;
+          p.energy -= (0.0012 + coldSeverity * 0.0028) * stepTicks;
+        } else {
+          const tempComfort = 1 - Math.min(1, Math.abs(localTemp - 19) / 22);
+          const growth =
+            0.00055 * fertility * season.growthFactor * (0.35 + 0.65 * tempComfort) * stepTicks;
+          p.energy = Math.min(1, p.energy + growth);
+
+          if (
+            p.energy >= 0.85 &&
+            p.seedCooldown <= 0 &&
+            plants.length < this.maxPlants &&
+            season.growthFactor > 0.35
+          ) {
+            p.seedCooldown = rng.int(360, 780);
+            const angle = rng.next() * Math.PI * 2;
+            const dist = (3 + rng.next() * 9) * cellSize;
+            const childCol = Math.floor((p.x + Math.cos(angle) * dist) / cellSize);
+            const childRow = Math.floor((p.y + Math.sin(angle) * dist) / cellSize);
+            this.trySpawnAtCell(terrain, childCol, childRow, rng, season, 0.18);
+          }
         }
       }
 
-      const alive = p.energy > 0.04 && p.age < p.maxAge;
+      const minEnergy = p.kind === 1 ? 0.08 : 0.04;
+      const alive = p.energy > minEnergy && p.age < p.maxAge;
       if (alive) {
         plants[writeIdx++] = p;
       } else {
@@ -208,8 +269,17 @@ export class PlantSystem {
    */
   consumePlant(index: number): number {
     const plant = this.plants[index];
-    if (!plant || plant.energy <= 0.04) return 0;
+    if (!plant) return 0;
 
+    if (plant.kind === 1) {
+      // Buisson vivace : on récolte la partie aérienne/fruits au-dessus de 0.10, la souche reste vivante
+      if (plant.energy < 0.28) return 0;
+      const harvested = plant.energy - 0.1;
+      plant.energy = 0.1;
+      return harvested;
+    }
+
+    if (plant.energy <= 0.04) return 0;
     const harvested = plant.energy;
     plant.energy = 0;
     this.cellOccupancy[plant.cellIdx] = 0;
@@ -222,7 +292,8 @@ export class PlantSystem {
     let writeIdx = 0;
     for (let i = 0; i < plants.length; i += 1) {
       const p = plants[i];
-      if (p.energy > 0.04) {
+      const keep = p.kind === 1 ? p.energy >= 0.08 : p.energy > 0.04;
+      if (keep) {
         plants[writeIdx++] = p;
       } else {
         this.cellOccupancy[p.cellIdx] = 0;

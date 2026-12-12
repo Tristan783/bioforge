@@ -107,23 +107,23 @@ Ce document découpe la construction de **BioForge** en étapes progressives. Ch
 
 ---
 
-## Step 7 — Équilibrage écologique terrestre, Niches & Spéciation lisible
+## Step 7 — Équilibrage écologique terrestre, Niches & Spéciation lisible *(Terminé)*
 
-**Objectif :** Faire émerger de vraies stratégies de survie saisonnières (r/K, migration, torpeur apprise) et des morphologies variées (petits agiles vs grands robustes) tout en rendant l'arbre phylogénétique clairement lisible.
+**Objectif :** Faire émerger de vraies stratégies de survie saisonnières (r/K, migration, économie au repos) et des morphologies variées (petits agiles vs grands robustes) tout en rendant l'arbre phylogénétique clairement lisible.
 
-- [ ] **Hivers exigeants & végétation différenciée (petits vs grands)** :
-  - Conserver des hivers véritablement rudes qui déciment l'herbe des plaines (`kind = 0`).
-  - Transformer les buissons/fruits forestiers (`kind = 1`) en plantes **vivaces** (plus rares, pousse lente, entrent en dormance hivernale avec valeur nutritive réduite) et **coriaces** : très riches pour les grandes créatures, peu exploitables par les toutes petites.
-  - Garder les plantes arides/racines (`kind = 2`) comme ressource rare et résistante aux extrêmes thermiques.
-- [ ] **Cycles de vie r/K & réserves hivernales** :
-  - Ralentir globalement le rythme de reproduction pour éviter les explosions démographiques suivies d'effondrements.
-  - Faire croître fortement la capacité de stockage énergétique (réserves) et la longévité avec la taille corporelle (compromis : petits = peu de réserves mais reproduction plus rapide en été ; grands = grosses réserves pour traverser l'hiver mais reproduction plus lente).
-- [ ] **Signal saisonnier & torpeur émergente (non scriptée)** :
-  - Ajouter 2 entrées sensorielles saisonnières / photopériode (`sin`/`cos` du cycle annuel) dans le réseau de neurones (`BRAIN_INPUTS` 12 → 14, avec compatibilité descendante lors du chargement d'anciennes sauvegardes).
-  - Physique métabolique : rester presque immobile au froid réduit naturellement fortement le coût métabolique de base (économie d'énergie / torpeur émergente), sans jamais forcer l'hibernation — les lignées peuvent ainsi apprendre à hiberner, migrer vers les zones chaudes ou chasser en hiver.
-- [ ] **Spéciation & Arbre phylogénétique lisibles** :
-  - Durcir nettement le seuil de spéciation biologique (~2,5× plus strict dans `src/engine/species.ts`) pour obtenir quelques dizaines de vraies lignées divergentes.
-  - Ajouter dans `ObservatoryModal.tsx` un filtre par défaut **« Lignées majeures »** (masquant les micro-espèces éteintes à très peu de naissances) avec un bouton pour tout afficher.
+- [x] **Hivers exigeants & végétation différenciée (petits vs grands)** :
+  - Hivers rudes qui déciment l'herbe des plaines (`kind = 0`), réservée aux petits/moyens (`size < 6.0`).
+  - Buissons forestiers (`kind = 1`) **vivaces** (dormance hivernale, souche persistante), très riches mais réservés aux moyens/grands (`size ≥ 4.7`), avec filtrage dès la vision.
+  - Plantes arides/côtières (`kind = 2`) résistantes aux extrêmes et accessibles à toutes les tailles (zone de pont évolutif).
+- [x] **Cycles de vie r/K & réserves hivernales** :
+  - Rythme de reproduction ralenti selon la taille et le régime.
+  - Réserves énergétiques (`maxEnergy`) et longévité (`maxAge`) nettement accrues avec la taille corporelle.
+- [x] **Signal saisonnier & économie d'énergie au repos (non scriptée)** :
+  - Ajout de 2 entrées sensorielles saisonnières (`Saison sin`, `Saison cos`) dans le réseau de neurones (`BRAIN_INPUTS` 12 → 14, format de sauvegarde v2 strict).
+  - Vitesse minimale abaissée et réduction naturelle du métabolisme au repos (y compris dans le froid), laissant les lignées apprendre d'elles-mêmes à ralentir ou migrer.
+- [x] **Spéciation & Arbre phylogénétique lisibles** :
+  - Seuil de spéciation biologique durci (`SPECIATION_THRESHOLD = 0.165`).
+  - Filtre par défaut **« Lignées majeures »** dans `ObservatoryModal.tsx` avec bouton pour afficher toutes les espèces.
 
 **Critère de validation :** Sur plusieurs années accélérées (+1 An / Turbo), les hivers restent exigeants sans vider la carte, plusieurs niches morphologiques (petits rapides vs grands à fortes réserves) coexistent, des comportements saisonniers émergent spontanément, et l'arbre phylogénétique reste lisible à quelques dizaines de branches majeures.
 

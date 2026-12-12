@@ -54,7 +54,7 @@ const EPITHETS = [
   'fortis',
 ] as const;
 
-export const SPECIATION_THRESHOLD = 0.065;
+export const SPECIATION_THRESHOLD = 0.165;
 
 /**
  * Registre phylogénétique pur et déterministe :
@@ -151,10 +151,10 @@ export class SpeciesRegistry {
 
     const founder = parentSpecies.founderGenome;
     const keyTraitShift =
-      Math.abs(childGenome.diet - founder.diet) >= 0.18 ||
-      Math.abs(childGenome.optimalTemp - founder.optimalTemp) >= 5.5 ||
-      Math.abs(childGenome.size - founder.size) >= 0.9 ||
-      Math.abs(childGenome.maxSpeed - founder.maxSpeed) >= 0.22;
+      Math.abs(childGenome.diet - founder.diet) >= 0.28 ||
+      Math.abs(childGenome.optimalTemp - founder.optimalTemp) >= 10.5 ||
+      Math.abs(childGenome.size - founder.size) >= 1.85 ||
+      Math.abs(childGenome.maxSpeed - founder.maxSpeed) >= 0.42;
 
     if (combinedDist >= SPECIATION_THRESHOLD || keyTraitShift) {
       const hueShift = rng.range(38, 95) * (rng.next() < 0.5 ? -1 : 1);
