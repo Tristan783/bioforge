@@ -106,7 +106,7 @@ export function App() {
         <div className="h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.8)]" />
         <h1 className="text-sm font-semibold tracking-wide text-slate-100">BioForge</h1>
         <span className="rounded-md border border-slate-700/80 bg-slate-900/80 px-2 py-0.5 font-mono text-[11px] text-slate-400">
-          Step 1 · Terrain
+          Step 2 · Saisons & Plantes
         </span>
       </header>
 

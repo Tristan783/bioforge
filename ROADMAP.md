@@ -34,15 +34,15 @@ Ce document découpe la construction de **BioForge** en étapes progressives. Ch
 
 ---
 
-## Step 2 — Saisons, Climat & Végétation
+## Step 2 — Saisons, Climat & Végétation *(Terminé)*
 
 **Objectif :** Rendre l'environnement vivant et cyclique avant d'y introduire la faune.
 
-- [ ] Implémenter l'horloge annuelle et le **cycle des saisons** (Printemps, Été, Automne, Hiver)
-- [ ] Faire varier la température locale et la fertilité selon la saison et le biome
-- [ ] Adapter subtilement les teintes visuelles de la carte selon la saison (verdure printanière, teintes automnales, neige hivernale)
-- [ ] Ajouter le système de **plantes / végétation** (pousse selon fertilité, proximité de l'eau et saison, densité plafonnée)
-- [ ] Afficher la saison courante et le nombre de plantes dans le HUD
+- [x] Implémenter l'horloge annuelle et le **cycle des saisons** (Printemps, Été, Automne, Hiver)
+- [x] Faire varier la température locale et la fertilité selon la saison et le biome
+- [x] Adapter subtilement les teintes visuelles de la carte selon la saison (verdure printanière, teintes automnales, neige hivernale)
+- [x] Ajouter le système de **plantes / végétation** (pousse selon fertilité, proximité de l'eau et saison, densité plafonnée)
+- [x] Afficher la saison courante et le nombre de plantes dans le HUD
 
 **Critère de validation :** En accélérant le temps (×15 / ×50), on voit clairement les saisons défiler et la végétation prospérer au printemps/été puis reculer en hiver.
 

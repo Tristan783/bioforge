@@ -205,6 +205,24 @@ export function WorldCreatorPanel({
             className="h-1.5 w-full cursor-pointer accent-emerald-400"
           />
         </div>
+
+        <div>
+          <div className="mb-1 flex justify-between text-xs">
+            <span className="text-slate-300">Intensité des saisons</span>
+            <span className="font-mono text-emerald-300">
+              {Math.round(config.seasonIntensity * 100)}%
+            </span>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={config.seasonIntensity}
+            onChange={(e) => onChangeConfig({ seasonIntensity: Number(e.target.value) })}
+            className="h-1.5 w-full cursor-pointer accent-emerald-400"
+          />
+        </div>
       </div>
 
       {/* Sélecteur de calque / vue */}

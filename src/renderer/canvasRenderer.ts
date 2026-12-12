@@ -1,9 +1,10 @@
-import type {
-  BiomeId,
-  HoveredCellInfo,
-  SimulationSnapshot,
-  TerrainData,
-  TerrainViewMode,
+import {
+  PLANT_STRIDE,
+  type BiomeId,
+  type HoveredCellInfo,
+  type SimulationSnapshot,
+  type TerrainData,
+  type TerrainViewMode,
 } from '../shared/types';
 import { Camera2D } from './camera';
 import { buildTerrainCacheCanvas } from './terrainLayer';
@@ -13,10 +14,11 @@ export interface RendererCallbacks {
   onHoverCell?: (cell: HoveredCellInfo | null) => void;
 }
 
+const SEASON_CACHE_BUCKETS = 48;
+
 /**
  * Moteur de rendu Canvas 2D natif (indépendant de React).
- * Step 1 : affiche la carte procédurale mise en cache (60 FPS fluides)
- * et remonte les informations de la cellule survolée à l'observateur.
+ * Step 2 : terrain saisonnier mis en cache (pixels nets) + plantes individuelles organiques.
  */
 export class CanvasRenderer {
   private canvas: HTMLCanvasElement;
@@ -28,6 +30,8 @@ export class CanvasRenderer {
   private terrain: TerrainData | null = null;
   private terrainCache: HTMLCanvasElement | null = null;
   private viewMode: TerrainViewMode = 'biome';
+  private lastSeasonBucket = -1;
+  private lastSeasonIntensity = -1;
 
   private rafId: number | null = null;
   private resizeObserver: ResizeObserver | null = null;
@@ -40,6 +44,8 @@ export class CanvasRenderer {
   private isDragging = false;
   private lastPointerX = 0;
   private lastPointerY = 0;
+  private lastClientX: number | null = null;
+  private lastClientY: number | null = null;
 
   constructor(canvas: HTMLCanvasElement, callbacks: RendererCallbacks = {}) {
     const ctx = canvas.getContext('2d');
@@ -58,6 +64,7 @@ export class CanvasRenderer {
 
   setSnapshot(snapshot: SimulationSnapshot): void {
     this.snapshot = snapshot;
+
     if (
       (snapshot.worldWidth !== this.lastWorldW || snapshot.worldHeight !== this.lastWorldH) &&
       this.viewportWidth > 0 &&
@@ -67,11 +74,32 @@ export class CanvasRenderer {
       this.lastWorldH = snapshot.worldHeight;
       this.recenter();
     }
+
+    // Rafraîchit le cache visuel du terrain par paliers discrets de la saison (~48/an)
+    if (this.terrain && (this.viewMode === 'biome' || this.viewMode === 'temperature')) {
+      const bucket = Math.floor(snapshot.season.yearProgress * SEASON_CACHE_BUCKETS);
+      const intensity = snapshot.config.seasonIntensity;
+      if (bucket !== this.lastSeasonBucket || intensity !== this.lastSeasonIntensity) {
+        this.lastSeasonBucket = bucket;
+        this.lastSeasonIntensity = intensity;
+        this.terrainCache = buildTerrainCacheCanvas(
+          this.terrain,
+          this.viewMode,
+          snapshot.season,
+          intensity,
+        );
+      }
+    }
+
+    // Met à jour la température affichée sous le curseur si la souris est sur la carte
+    if (!this.isDragging && this.lastClientX !== null && this.lastClientY !== null) {
+      this.emitHoverAt(this.lastClientX, this.lastClientY);
+    }
   }
 
   setTerrain(terrain: TerrainData): void {
     this.terrain = terrain;
-    this.terrainCache = buildTerrainCacheCanvas(terrain, this.viewMode);
+    this.rebuildTerrainCache();
 
     const worldW = terrain.cols * terrain.cellSize;
     const worldH = terrain.rows * terrain.cellSize;
@@ -89,9 +117,18 @@ export class CanvasRenderer {
   setViewMode(mode: TerrainViewMode): void {
     if (this.viewMode === mode) return;
     this.viewMode = mode;
-    if (this.terrain) {
-      this.terrainCache = buildTerrainCacheCanvas(this.terrain, this.viewMode);
-    }
+    this.rebuildTerrainCache();
+  }
+
+  private rebuildTerrainCache(): void {
+    if (!this.terrain) return;
+    const season = this.snapshot?.season;
+    const intensity = this.snapshot?.config.seasonIntensity ?? 0.65;
+    this.lastSeasonBucket = season
+      ? Math.floor(season.yearProgress * SEASON_CACHE_BUCKETS)
+      : -1;
+    this.lastSeasonIntensity = intensity;
+    this.terrainCache = buildTerrainCacheCanvas(this.terrain, this.viewMode, season, intensity);
   }
 
   recenter(): void {
@@ -127,7 +164,6 @@ export class CanvasRenderer {
     const w = this.viewportWidth;
     const h = this.viewportHeight;
 
-    // 1. Fond hors-monde (espace observatoire)
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     const dpr = window.devicePixelRatio || 1;
     ctx.scale(dpr, dpr);
@@ -144,13 +180,12 @@ export class CanvasRenderer {
 
     if (worldWidth <= 0 || worldHeight <= 0) return;
 
-    // 2. Transformation caméra (monde -> écran)
     ctx.save();
     ctx.translate(w / 2, h / 2);
     ctx.scale(this.camera.zoom, this.camera.zoom);
     ctx.translate(-this.camera.x, -this.camera.y);
 
-    // 3. Dessin de la carte pré-rendue en pixels nets (sans flou bilinéaire)
+    // 1. Dessin de la carte pré-rendue en pixels nets
     if (this.terrainCache) {
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(this.terrainCache, 0, 0, worldWidth, worldHeight);
@@ -159,12 +194,59 @@ export class CanvasRenderer {
       ctx.fillRect(0, 0, worldWidth, worldHeight);
     }
 
+    // 2. Dessin des plantes individuelles (uniquement en vue Biomes pour garder les calques météo lisibles)
+    if (this.viewMode === 'biome' && this.snapshot && this.snapshot.plantCount > 0) {
+      this.drawPlants(ctx, this.snapshot);
+    }
+
     // Cadre fin autour du terrarium
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
     ctx.lineWidth = 1.5 / this.camera.zoom;
     ctx.strokeRect(0, 0, worldWidth, worldHeight);
 
     ctx.restore();
+  }
+
+  private drawPlants(ctx: CanvasRenderingContext2D, snapshot: SimulationSnapshot): void {
+    const buf = snapshot.plantBuffer;
+    const count = snapshot.plantCount;
+    const isAutumn = snapshot.season.season === 'autumn';
+
+    // Couleurs par type de plante [0 = plaine, 1 = forêt, 2 = aride]
+    const fillColors = isAutumn
+      ? ['#9eb84c', '#c98838', '#869952']
+      : ['#5cd16b', '#229954', '#7ea858'];
+    const coreColor = isAutumn ? '#f6d57a' : '#bef264';
+
+    for (let i = 0; i < count; i += 1) {
+      const base = i * PLANT_STRIDE;
+      const x = buf[base];
+      const y = buf[base + 1];
+      const energy = buf[base + 2];
+      const kind = buf[base + 3] | 0;
+
+      const radius = 1.35 + energy * 2.1;
+
+      // Petite ombre portée discrète au sol
+      ctx.fillStyle = 'rgba(10, 20, 14, 0.28)';
+      ctx.beginPath();
+      ctx.arc(x + 0.7, y + 0.8, radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Corps de la plante
+      ctx.fillStyle = fillColors[kind] ?? fillColors[0];
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Petite pousse / baie lumineuse au centre quand la plante est bien mûre
+      if (energy > 0.72) {
+        ctx.fillStyle = coreColor;
+        ctx.beginPath();
+        ctx.arc(x - radius * 0.2, y - radius * 0.2, radius * 0.36, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
   }
 
   private emitHoverAt(clientX: number, clientY: number): void {
@@ -184,12 +266,13 @@ export class CanvasRenderer {
     }
 
     const idx = row * this.terrain.cols + col;
+    const tempOffset = this.snapshot?.season.temperatureOffset ?? 0;
     this.callbacks.onHoverCell({
       col,
       row,
       biome: this.terrain.biomes[idx] as BiomeId,
       elevation: this.terrain.elevation[idx],
-      temperature: this.terrain.temperature[idx],
+      temperature: this.terrain.temperature[idx] + tempOffset,
       humidity: this.terrain.humidity[idx],
     });
   }
@@ -223,6 +306,9 @@ export class CanvasRenderer {
   };
 
   private handlePointerMove = (event: PointerEvent): void => {
+    this.lastClientX = event.clientX;
+    this.lastClientY = event.clientY;
+
     if (this.isDragging) {
       const dx = event.clientX - this.lastPointerX;
       const dy = event.clientY - this.lastPointerY;
@@ -235,6 +321,8 @@ export class CanvasRenderer {
   };
 
   private handlePointerLeave = (): void => {
+    this.lastClientX = null;
+    this.lastClientY = null;
     if (!this.isDragging) {
       this.callbacks.onHoverCell?.(null);
     }

@@ -4,13 +4,26 @@ export type MapSizePreset = 'small' | 'medium' | 'large';
 
 export type TerrainViewMode = 'biome' | 'elevation' | 'temperature' | 'humidity';
 
+export type SeasonId = 'spring' | 'summer' | 'autumn' | 'winter';
+
+export interface SeasonState {
+  year: number;
+  season: SeasonId;
+  /** Progression dans l'année dans [0, 1) : 0=début printemps, 0.25=été, 0.5=automne, 0.75=hiver */
+  yearProgress: number;
+  /** Décalage thermique saisonnier en °C (positif en été, négatif en hiver) */
+  temperatureOffset: number;
+  /** Multiplicateur de croissance végétale [0.05 .. 1.25] */
+  growthFactor: number;
+}
+
 export const MAP_SIZE_DIMENSIONS: Record<
   MapSizePreset,
-  { cols: number; rows: number; cellSize: number; label: string }
+  { cols: number; rows: number; cellSize: number; label: string; maxPlants: number }
 > = {
-  small: { cols: 240, rows: 150, cellSize: 4, label: 'Petite' },
-  medium: { cols: 360, rows: 225, cellSize: 4, label: 'Moyenne' },
-  large: { cols: 480, rows: 300, cellSize: 4, label: 'Grande' },
+  small: { cols: 240, rows: 150, cellSize: 4, label: 'Petite', maxPlants: 750 },
+  medium: { cols: 360, rows: 225, cellSize: 4, label: 'Moyenne', maxPlants: 1300 },
+  large: { cols: 480, rows: 300, cellSize: 4, label: 'Grande', maxPlants: 2000 },
 };
 
 export interface SimulationConfig {
@@ -24,6 +37,8 @@ export interface SimulationConfig {
   baseTemperature: number;
   /** Humidité globale dans [0.0 .. 1.0] */
   baseHumidity: number;
+  /** Intensité des saisons dans [0.0 .. 1.0] */
+  seasonIntensity: number;
   /** Dimensions monde dérivées de mapSize (calculées automatiquement) */
   worldWidth: number;
   worldHeight: number;
@@ -44,9 +59,7 @@ export const enum BiomeId {
 export interface BiomeMeta {
   id: BiomeId;
   name: string;
-  /** Couleur RGB de base [r, g, b] */
   rgb: readonly [number, number, number];
-  /** Couleur CSS pour l'UI */
   hex: string;
 }
 
@@ -112,13 +125,9 @@ export interface TerrainData {
   rows: number;
   cellSize: number;
   seaLevel: number;
-  /** Altitude normalisée [0 .. 1] */
   elevation: Float32Array;
-  /** Température locale en °C (ex. -20 .. +45) */
   temperature: Float32Array;
-  /** Humidité locale [0 .. 1] */
   humidity: Float32Array;
-  /** Identifiant de biome (BiomeId) */
   biomes: Uint8Array;
 }
 
@@ -140,6 +149,10 @@ export interface SimulationSnapshot {
   speed: SimulationSpeed;
   ticksPerSecond: number;
   heartbeatPhase: number;
+  season: SeasonState;
+  plantCount: number;
+  /** Buffer plat : [x, y, energy, kind] × plantCount (4 floats par plante) */
+  plantBuffer: Float32Array;
 }
 
 export function resolveConfigDimensions(
@@ -163,8 +176,11 @@ export const DEFAULT_SIMULATION_CONFIG: SimulationConfig = {
   mountainStrength: 1.0,
   baseTemperature: 16,
   baseHumidity: 0.55,
+  seasonIntensity: 0.65,
   worldWidth: MAP_SIZE_DIMENSIONS.medium.cols * MAP_SIZE_DIMENSIONS.medium.cellSize,
   worldHeight: MAP_SIZE_DIMENSIONS.medium.rows * MAP_SIZE_DIMENSIONS.medium.cellSize,
 };
 
 export const BASE_TICKS_PER_SECOND = 60;
+export const TICKS_PER_YEAR = 7200; // 2 minutes par année à ×1 (30 s par saison)
+export const PLANT_STRIDE = 4; // [x, y, energy, kind]

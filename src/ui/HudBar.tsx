@@ -1,5 +1,16 @@
-import { Crosshair, Pause, Play, RotateCcw, StepForward } from 'lucide-react';
-import type { SimulationSnapshot, SimulationSpeed } from '../shared/types';
+import {
+  Crosshair,
+  Leaf,
+  Pause,
+  Play,
+  RotateCcw,
+  Snowflake,
+  Sprout,
+  StepForward,
+  Sun,
+} from 'lucide-react';
+import { SEASON_METADATA } from '../engine/seasons';
+import type { SeasonId, SimulationSnapshot, SimulationSpeed } from '../shared/types';
 
 const SPEEDS: SimulationSpeed[] = [1, 2, 5, 15, 50];
 
@@ -11,6 +22,19 @@ interface HudBarProps {
   onSpeedChange: (speed: SimulationSpeed) => void;
   onReset: () => void;
   onRecenter: () => void;
+}
+
+function SeasonIcon({ season }: { season: SeasonId }) {
+  switch (season) {
+    case 'spring':
+      return <Sprout className="h-3.5 w-3.5 text-emerald-300" />;
+    case 'summer':
+      return <Sun className="h-3.5 w-3.5 text-amber-300" />;
+    case 'autumn':
+      return <Leaf className="h-3.5 w-3.5 text-orange-300" />;
+    case 'winter':
+      return <Snowflake className="h-3.5 w-3.5 text-sky-300" />;
+  }
 }
 
 export function HudBar({
@@ -26,7 +50,9 @@ export function HudBar({
   const speed = snapshot?.speed ?? 1;
   const tick = snapshot?.tick ?? 0;
   const tps = snapshot?.ticksPerSecond ?? 0;
-  const seed = snapshot?.config.seed ?? '—';
+  const season = snapshot?.season;
+  const plantCount = snapshot?.plantCount ?? 0;
+  const seasonMeta = season ? SEASON_METADATA[season.season] : SEASON_METADATA.spring;
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-5 z-10 flex justify-center px-4">
@@ -85,19 +111,30 @@ export function HudBar({
 
         <div className="h-6 w-px bg-slate-700/80" />
 
-        {/* Indicateurs moteur & caméra */}
+        {/* Saison & Année */}
+        <div className="flex items-center gap-1.5 rounded-xl bg-slate-950/60 px-2.5 py-1 text-xs">
+          <SeasonIcon season={season?.season ?? 'spring'} />
+          <span className={`font-semibold ${seasonMeta.colorClass}`}>{seasonMeta.label}</span>
+          <span className="font-mono text-slate-400">An {season?.year ?? 1}</span>
+        </div>
+
+        <div className="h-6 w-px bg-slate-700/80" />
+
+        {/* Indicateurs écosystème & moteur */}
         <div className="flex items-center gap-3 font-mono text-xs text-slate-300">
           <div>
-            <span className="text-slate-500">TICK </span>
-            <span className="font-semibold text-white">{tick.toLocaleString('fr-FR')}</span>
+            <span className="text-slate-500">PLANTES </span>
+            <span className="font-semibold text-emerald-300">
+              {plantCount.toLocaleString('fr-FR')}
+            </span>
           </div>
-          <div>
+          <div className="hidden md:block">
+            <span className="text-slate-500">TICK </span>
+            <span className="text-slate-200">{tick.toLocaleString('fr-FR')}</span>
+          </div>
+          <div className="hidden lg:block">
             <span className="text-slate-500">TPS </span>
             <span className="text-emerald-300">{tps}</span>
-          </div>
-          <div className="hidden sm:block">
-            <span className="text-slate-500">SEED </span>
-            <span className="text-slate-200">{seed}</span>
           </div>
           <div>
             <span className="text-slate-500">ZOOM </span>
