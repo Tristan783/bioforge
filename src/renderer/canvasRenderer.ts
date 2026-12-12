@@ -297,10 +297,13 @@ export class CanvasRenderer {
       const energy = buf[base + 4];
       const hue = Math.round(buf[base + 5]);
       const swimPhase = buf[base + 6];
+      const diet = buf[base + 7];
 
       const wag = Math.sin(swimPhase) * size * 0.42;
-      const widthScale = 0.62 + Math.min(0.26, energy * 0.16);
-      const rx = size * 1.15;
+      // Les carnivores (diet élevé) sont légèrement plus élancés que les herbivores
+      const dietSlim = 1 - diet * 0.2;
+      const widthScale = (0.62 + Math.min(0.24, energy * 0.14)) * dietSlim;
+      const rx = size * (1.12 + diet * 0.14);
       const ry = size * widthScale;
 
       ctx.save();
@@ -313,9 +316,38 @@ export class CanvasRenderer {
       ctx.ellipse(0.6, 1.1, rx, ry, 0, 0, Math.PI * 2);
       ctx.fill();
 
+      // Mandibules / crocs à l'avant pour les omnivores et carnivores (diet >= 0.38)
+      if (diet >= 0.38) {
+        const mandibleScale = (diet - 0.35) / 0.65;
+        const mLen = size * (0.32 + mandibleScale * 0.48);
+        const mSpread = ry * (0.48 - mandibleScale * 0.12);
+
+        ctx.fillStyle = diet > 0.65 ? '#f1f5f9' : '#cbd5e1';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 0.65;
+
+        // Mandibule gauche
+        ctx.beginPath();
+        ctx.moveTo(rx * 0.78, -mSpread * 0.7);
+        ctx.lineTo(rx + mLen, -mSpread * 0.22);
+        ctx.lineTo(rx * 0.88, -mSpread * 0.12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Mandibule droite
+        ctx.beginPath();
+        ctx.moveTo(rx * 0.78, mSpread * 0.7);
+        ctx.lineTo(rx + mLen, mSpread * 0.22);
+        ctx.lineTo(rx * 0.88, mSpread * 0.12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+
       // Petite queue / nageoire ondulante
       ctx.strokeStyle = `hsl(${hue}, 62%, 44%)`;
-      ctx.lineWidth = Math.max(1.2, size * 0.28);
+      ctx.lineWidth = Math.max(1.2, size * 0.26);
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(-rx * 0.8, 0);
@@ -337,7 +369,7 @@ export class CanvasRenderer {
       // Deux yeux orientés vers l'avant
       const eyeX = rx * 0.42;
       const eyeY = ry * 0.44;
-      const eyeR = Math.max(0.95, size * 0.22);
+      const eyeR = Math.max(0.95, size * 0.21);
 
       ctx.fillStyle = '#f8fafc';
       ctx.beginPath();

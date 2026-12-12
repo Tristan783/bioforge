@@ -63,15 +63,15 @@ Ce document découpe la construction de **BioForge** en étapes progressives. Ch
 
 ---
 
-## Step 4 — Cerveau neuronal, Évolution & Spéciation
+## Step 4 — Cerveau neuronal, Évolution & Spéciation *(Terminé)*
 
 **Objectif :** Remplacer les réflexes fixes par de vrais cerveaux qui évoluent par sélection naturelle.
 
-- [ ] Implémenter le **génome physique** continu (taille, vitesse max, portée/angle de vision, régime alimentaire `0.0` herbivore ↔ `1.0` carnivore, tolérance thermique, couleur de lignée)
-- [ ] Implémenter le **réseau de neurones léger** (entrées sensorielles → couche cachée `tanh` → sorties motrices : rotation, vitesse, manger/attaquer, se reproduire)
-- [ ] Activer la **chaîne alimentaire complète** (herbivores, omnivores, chasse/combat carnivores, charognards sur carcasses)
-- [ ] Implémenter la **reproduction avec mutations** (génome + poids synaptiques)
-- [ ] Implémenter la **détection automatique d'espèces** (divergence génétique → nouvelle espèce avec ID, couleur, nom généré et parenté)
+- [x] Implémenter le **génome physique** continu (taille, vitesse max, portée/angle de vision, régime alimentaire `0.0` herbivore ↔ `1.0` carnivore, tolérance thermique, couleur de lignée)
+- [x] Implémenter le **réseau de neurones léger** (entrées sensorielles → couche cachée `tanh` → sorties motrices : rotation, vitesse, manger/attaquer, se reproduire)
+- [x] Activer la **chaîne alimentaire complète** (herbivores, omnivores, chasse/combat carnivores, charognards sur carcasses)
+- [x] Implémenter la **reproduction avec mutations** (génome + poids synaptiques)
+- [x] Implémenter la **détection automatique d'espèces** (divergence génétique → nouvelle espèce avec ID, couleur, nom généré et parenté)
 
 **Critère de validation :** En laissant tourner plusieurs centaines de générations, des comportements émergents (recherche active de nourriture, fuite, prédation) et plusieurs espèces distinctes apparaissent spontanément.
 

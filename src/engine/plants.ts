@@ -191,11 +191,12 @@ export class PlantSystem {
 
     // 2. Repousse spontanée douce au printemps/été (évite l'extinction définitive après un hiver dur)
     if (plants.length < this.maxPlants * 0.85 && season.growthFactor > 0.45) {
-      const attempts = season.season === 'spring' ? 4 : 2;
+      const sparseBonus = plants.length < this.maxPlants * 0.45 ? 3 : 0;
+      const attempts = (season.season === 'spring' ? 5 : 3) + sparseBonus;
       for (let a = 0; a < attempts; a += 1) {
         const col = Math.floor(rng.next() * cols);
         const row = Math.floor(rng.next() * rows);
-        this.trySpawnAtCell(terrain, col, row, rng, season, 0.15);
+        this.trySpawnAtCell(terrain, col, row, rng, season, 0.24);
       }
     }
   }

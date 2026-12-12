@@ -12,16 +12,29 @@ export interface WorkerClientHandlers {
   onError?: (message: string) => void;
 }
 
+function configMatches(
+  partial: Partial<SimulationConfig>,
+  full: SimulationConfig,
+): boolean {
+  for (const key of Object.keys(partial) as (keyof SimulationConfig)[]) {
+    if (partial[key] !== undefined && partial[key] !== full[key]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Client typé côté thread principal pour communiquer avec le Web Worker de simulation.
  *
  * Intègre un mécanisme de coalescing pour `updateConfig` : si le Worker est déjà en train
- * de générer un terrain, on ne garde que la toute dernière configuration demandée afin
+ * de traiter une mise à jour, on ne garde que la toute dernière configuration demandée afin
  * d'éviter toute file d'attente ou retard quand l'utilisateur glisse vite un curseur.
  */
 export class SimulationWorkerClient {
   private worker: Worker;
-  private terrainBusy = false;
+  private configBusy = false;
+  private inflightConfig: Partial<SimulationConfig> | null = null;
   private pendingConfig: Partial<SimulationConfig> | null = null;
 
   constructor(handlers: WorkerClientHandlers) {
@@ -33,27 +46,42 @@ export class SimulationWorkerClient {
       const msg = event.data;
       if (msg.type === 'SNAPSHOT') {
         handlers.onSnapshot(msg.snapshot);
+        if (
+          this.configBusy &&
+          this.inflightConfig &&
+          configMatches(this.inflightConfig, msg.snapshot.config)
+        ) {
+          this.ackConfig();
+        }
       } else if (msg.type === 'TERRAIN') {
         handlers.onTerrain(msg.terrain);
-        if (this.pendingConfig !== null) {
-          const next = this.pendingConfig;
-          this.pendingConfig = null;
-          this.send({ type: 'UPDATE_CONFIG', config: next });
-        } else {
-          this.terrainBusy = false;
-        }
+        this.ackConfig();
       } else if (msg.type === 'ERROR') {
-        this.terrainBusy = false;
+        this.configBusy = false;
+        this.inflightConfig = null;
         this.pendingConfig = null;
         handlers.onError?.(msg.message);
       }
     });
 
     this.worker.addEventListener('error', (event) => {
-      this.terrainBusy = false;
+      this.configBusy = false;
+      this.inflightConfig = null;
       this.pendingConfig = null;
       handlers.onError?.(event.message || 'Erreur fatale du Web Worker');
     });
+  }
+
+  private ackConfig(): void {
+    if (this.pendingConfig !== null) {
+      const next = this.pendingConfig;
+      this.pendingConfig = null;
+      this.inflightConfig = next;
+      this.send({ type: 'UPDATE_CONFIG', config: next });
+    } else {
+      this.configBusy = false;
+      this.inflightConfig = null;
+    }
   }
 
   private send(message: MainToWorkerMessage): void {
@@ -61,17 +89,19 @@ export class SimulationWorkerClient {
   }
 
   init(config: SimulationConfig): void {
-    this.terrainBusy = true;
+    this.configBusy = true;
+    this.inflightConfig = config;
     this.pendingConfig = null;
     this.send({ type: 'INIT', config });
   }
 
   updateConfig(config: Partial<SimulationConfig>): void {
-    if (this.terrainBusy) {
+    if (this.configBusy) {
       this.pendingConfig = config;
       return;
     }
-    this.terrainBusy = true;
+    this.configBusy = true;
+    this.inflightConfig = config;
     this.send({ type: 'UPDATE_CONFIG', config });
   }
 
@@ -92,7 +122,8 @@ export class SimulationWorkerClient {
   }
 
   reset(config?: Partial<SimulationConfig>): void {
-    this.terrainBusy = true;
+    this.configBusy = true;
+    this.inflightConfig = config ?? null;
     this.pendingConfig = null;
     this.send({ type: 'RESET', config });
   }

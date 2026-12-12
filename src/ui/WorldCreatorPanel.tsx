@@ -1,4 +1,11 @@
-import { Dices, Layers, PanelLeftClose, PanelLeftOpen, SlidersHorizontal } from 'lucide-react';
+import {
+  Dices,
+  Dna,
+  Layers,
+  PanelLeftClose,
+  PanelLeftOpen,
+  SlidersHorizontal,
+} from 'lucide-react';
 import {
   MAP_SIZE_DIMENSIONS,
   type MapSizePreset,
@@ -239,6 +246,60 @@ export function WorldCreatorPanel({
             className="h-1.5 w-full cursor-pointer accent-emerald-400"
           />
         </div>
+      </div>
+
+      {/* Section Évolution */}
+      <div className="mt-4 space-y-3 border-t border-slate-800 pt-3.5">
+        <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-slate-400">
+          <Dna className="h-3.5 w-3.5 text-emerald-400" />
+          <span>Évolution</span>
+        </div>
+
+        <div>
+          <div className="mb-1 flex justify-between text-xs">
+            <span className="text-slate-300">Taux de mutation</span>
+            <span className="font-mono text-emerald-300">
+              {Math.round(config.mutationRate * 100)}%
+            </span>
+          </div>
+          <input
+            type="range"
+            min={0.01}
+            max={0.5}
+            step={0.01}
+            value={config.mutationRate}
+            onChange={(e) => onChangeConfig({ mutationRate: Number(e.target.value) })}
+            className="h-1.5 w-full cursor-pointer accent-emerald-400"
+          />
+        </div>
+
+        <div>
+          <div className="mb-1 flex justify-between text-xs">
+            <span className="text-slate-300">Amplitude de mutation</span>
+            <span className="font-mono text-emerald-300">
+              {Math.round(config.mutationStrength * 100)}%
+            </span>
+          </div>
+          <input
+            type="range"
+            min={0.05}
+            max={0.6}
+            step={0.01}
+            value={config.mutationStrength}
+            onChange={(e) => onChangeConfig({ mutationStrength: Number(e.target.value) })}
+            className="h-1.5 w-full cursor-pointer accent-emerald-400"
+          />
+        </div>
+
+        <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-slate-300">
+          <span>Repeuplement auto si extinction</span>
+          <input
+            type="checkbox"
+            checked={config.autoReseed}
+            onChange={(e) => onChangeConfig({ autoReseed: e.target.checked })}
+            className="h-4 w-4 cursor-pointer rounded accent-emerald-400"
+          />
+        </label>
       </div>
 
       {/* Sélecteur de calque / vue */}

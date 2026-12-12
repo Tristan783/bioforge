@@ -38,10 +38,44 @@ export function App() {
     rendererRef.current = renderer;
     renderer.start();
 
+    let lastUiUpdate = 0;
+    let trailingTimer: ReturnType<typeof setTimeout> | null = null;
+    let latestSnapshot: SimulationSnapshot | null = null;
+    let lastRunning: boolean | null = null;
+    let lastSpeed: SimulationSpeed | null = null;
+
     const workerClient = new SimulationWorkerClient({
       onSnapshot: (nextSnapshot) => {
+        // Toujours alimenter le Canvas 2D à plein régime (60 FPS fluides)
         renderer.setSnapshot(nextSnapshot);
-        setSnapshot(nextSnapshot);
+        latestSnapshot = nextSnapshot;
+
+        const stateChanged =
+          nextSnapshot.running !== lastRunning ||
+          nextSnapshot.speed !== lastSpeed ||
+          nextSnapshot.tick === 0;
+        const now = performance.now();
+
+        if (!nextSnapshot.running || stateChanged || now - lastUiUpdate >= 66) {
+          if (trailingTimer !== null) {
+            clearTimeout(trailingTimer);
+            trailingTimer = null;
+          }
+          lastUiUpdate = now;
+          lastRunning = nextSnapshot.running;
+          lastSpeed = nextSnapshot.speed;
+          setSnapshot(nextSnapshot);
+        } else if (trailingTimer === null) {
+          trailingTimer = setTimeout(() => {
+            trailingTimer = null;
+            if (latestSnapshot) {
+              lastUiUpdate = performance.now();
+              lastRunning = latestSnapshot.running;
+              lastSpeed = latestSnapshot.speed;
+              setSnapshot(latestSnapshot);
+            }
+          }, 66);
+        }
       },
       onTerrain: (nextTerrain) => {
         renderer.setTerrain(nextTerrain);
@@ -54,6 +88,9 @@ export function App() {
     workerClient.init(DEFAULT_SIMULATION_CONFIG);
 
     return () => {
+      if (trailingTimer !== null) {
+        clearTimeout(trailingTimer);
+      }
       workerClient.dispose();
       workerRef.current = null;
       renderer.dispose();
@@ -106,7 +143,7 @@ export function App() {
         <div className="h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.8)]" />
         <h1 className="text-sm font-semibold tracking-wide text-slate-100">BioForge</h1>
         <span className="rounded-md border border-slate-700/80 bg-slate-900/80 px-2 py-0.5 font-mono text-[11px] text-slate-400">
-          Step 3 · Créatures
+          Step 4 · Cerveaux & Évolution
         </span>
       </header>
 

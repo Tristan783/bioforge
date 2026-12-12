@@ -1,0 +1,254 @@
+import type { SeededRng } from './rng';
+
+export const BRAIN_INPUTS = 12;
+export const BRAIN_HIDDEN = 8;
+export const BRAIN_OUTPUTS = 4;
+
+/**
+ * Index des 12 entrées sensorielles :
+ * 0: proximité plante [0..1]
+ * 1: angle relatif plante [-1..1]
+ * 2: proximité proie / carcasse [0..1]
+ * 3: angle relatif proie / carcasse [-1..1]
+ * 4: proximité danger / prédateur [0..1]
+ * 5: angle relatif danger [-1..1]
+ * 6: énergie normalisée [0..1]
+ * 7: alerte eau profonde devant [-1..1]
+ * 8: inconfort thermique local [-1..1] (<0 trop froid, >0 trop chaud)
+ * 9: gradient thermique avant [-1..1] (+ = plus chaud devant)
+ * 10: gradient thermique latéral [-1..1] (+ = plus chaud à droite)
+ * 11: pente d'altitude avant [-1..1] (+ = montée devant, - = descente)
+ */
+export const enum BrainInput {
+  PlantProx = 0,
+  PlantAngle = 1,
+  MeatProx = 2,
+  MeatAngle = 3,
+  DangerProx = 4,
+  DangerAngle = 5,
+  Energy = 6,
+  WaterAlert = 7,
+  TempDiscomfort = 8,
+  TempGradForward = 9,
+  TempGradRight = 10,
+  ElevGradForward = 11,
+}
+
+export const BRAIN_INPUT_LABELS: readonly string[] = [
+  'Plante (dist.)',
+  'Plante (angle)',
+  'Proie/Viande (dist.)',
+  'Proie/Viande (angle)',
+  'Danger (dist.)',
+  'Danger (angle)',
+  'Énergie',
+  'Alerte eau',
+  'Inconfort therm.',
+  'Grad. temp. avant',
+  'Grad. temp. droite',
+  'Pente altitude',
+];
+
+/**
+ * Index des 4 sorties motrices :
+ * 0: rotation [-1..1]
+ * 1: accélération / vitesse voulue [0..1]
+ * 2: volonté de mordre / manger / attaquer [-1..1]
+ * 3: volonté de se reproduire [-1..1]
+ */
+export const enum BrainOutput {
+  Turn = 0,
+  Thrust = 1,
+  Bite = 2,
+  Reproduce = 3,
+}
+
+export const BRAIN_OUTPUT_LABELS: readonly string[] = [
+  'Rotation',
+  'Vitesse',
+  'Mordre / Manger',
+  'Reproduction',
+];
+
+/**
+ * Réseau de neurones léger (12 -> 8 -> 4) stocké en tableaux typés plats
+ * pour garantir une exécution rapide en ×50 sans allocations.
+ */
+export interface NeuralBrain {
+  /** Poids Entrées -> Cachée (12 × 8 = 96) */
+  wIH: Float32Array;
+  /** Biais couche cachée (8) */
+  bH: Float32Array;
+  /** Poids Cachée -> Sorties (8 × 4 = 32) */
+  wHO: Float32Array;
+  /** Biais sorties (4) */
+  bO: Float32Array;
+}
+
+function clampWeight(w: number): number {
+  return w < -4 ? -4 : w > 4 ? 4 : w;
+}
+
+/**
+ * Initialise un cerveau hybride : léger bruit aléatoire + instincts initiaux de survie
+ * (chercher la nourriture adaptée au régime, éviter l'eau profonde, fuir le danger,
+ * suivre ou éviter les gradients thermiques / de pente selon `thermalBias`).
+ */
+export function createStarterBrain(
+  diet: number,
+  rng: SeededRng,
+  thermalBias = 0,
+): NeuralBrain {
+  const wIH = new Float32Array(BRAIN_INPUTS * BRAIN_HIDDEN);
+  const bH = new Float32Array(BRAIN_HIDDEN);
+  const wHO = new Float32Array(BRAIN_HIDDEN * BRAIN_OUTPUTS);
+  const bO = new Float32Array(BRAIN_OUTPUTS);
+
+  for (let i = 0; i < wIH.length; i += 1) wIH[i] = rng.range(-0.22, 0.22);
+  for (let i = 0; i < bH.length; i += 1) bH[i] = rng.range(-0.15, 0.15);
+  for (let i = 0; i < wHO.length; i += 1) wHO[i] = rng.range(-0.22, 0.22);
+  for (let i = 0; i < bO.length; i += 1) bO[i] = rng.range(-0.1, 0.1);
+
+  const setIH = (inp: number, hid: number, val: number) => {
+    wIH[hid * BRAIN_INPUTS + inp] = val;
+  };
+  const setHO = (hid: number, out: number, val: number) => {
+    wHO[out * BRAIN_HIDDEN + hid] = val;
+  };
+
+  // Neurone caché 0 : orientation vers plante
+  const plantAffinity = Math.max(0.25, 1.15 - diet);
+  setIH(BrainInput.PlantAngle, 0, 1.45);
+  setHO(0, BrainOutput.Turn, 1.1 * plantAffinity);
+
+  // Neurone caché 1 : orientation et poursuite vers viande / carcasse
+  setIH(BrainInput.MeatAngle, 1, 1.6);
+  setIH(BrainInput.MeatProx, 1, 0.35);
+  setHO(1, BrainOutput.Turn, 1.25);
+  setHO(1, BrainOutput.Thrust, 0.55);
+
+  // Neurone caché 2 : fuite devant un danger + accélération
+  setIH(BrainInput.DangerAngle, 2, -2.1);
+  setIH(BrainInput.DangerProx, 2, 0.65);
+  setHO(2, BrainOutput.Turn, 1.55);
+  setHO(2, BrainOutput.Thrust, 0.85);
+
+  // Neurone caché 3 : évitement de l'eau profonde
+  setIH(BrainInput.WaterAlert, 3, 2.3);
+  setHO(3, BrainOutput.Turn, 1.85);
+
+  // Neurone caché 4 : exploration de base
+  bH[4] = 0.55;
+  setIH(BrainInput.PlantProx, 4, 0.45);
+  setIH(BrainInput.MeatProx, 4, 0.45);
+  setHO(4, BrainOutput.Thrust, 1.1);
+
+  // Neurone caché 5 : déclenchement de la morsure
+  setIH(BrainInput.PlantProx, 5, 1.2);
+  setIH(BrainInput.MeatProx, 5, 1.2);
+  setHO(5, BrainOutput.Bite, 1.35);
+
+  // Neurone caché 6 : thermotaxie latérale (tourner vers une zone plus chaude/fraîche)
+  bH[6] = 0;
+  setIH(BrainInput.TempGradRight, 6, 0.75 * thermalBias + rng.range(-0.2, 0.2));
+  setIH(BrainInput.TempDiscomfort, 6, -0.45);
+  setHO(6, BrainOutput.Turn, 0.85);
+
+  // Neurone caché 7 : réponse aux gradients avant (température + pente d'altitude)
+  bH[7] = 0;
+  setIH(BrainInput.TempGradForward, 7, 0.7 * thermalBias + rng.range(-0.2, 0.2));
+  setIH(BrainInput.ElevGradForward, 7, -0.55 * thermalBias + rng.range(-0.2, 0.2));
+  setIH(BrainInput.TempDiscomfort, 7, -0.35 * thermalBias);
+  setHO(7, BrainOutput.Thrust, 0.45);
+
+  bO[BrainOutput.Thrust] = 0.25;
+  bO[BrainOutput.Bite] = 0.15;
+  bO[BrainOutput.Reproduce] = 0.35;
+
+  return { wIH, bH, wHO, bO };
+}
+
+export function cloneBrain(b: NeuralBrain): NeuralBrain {
+  return {
+    wIH: new Float32Array(b.wIH),
+    bH: new Float32Array(b.bH),
+    wHO: new Float32Array(b.wHO),
+    bO: new Float32Array(b.bO),
+  };
+}
+
+/** Mute les poids et biais d'un cerveau parent selon `rate` et `strength`. */
+export function mutateBrain(
+  parent: NeuralBrain,
+  rate: number,
+  strength: number,
+  rng: SeededRng,
+): NeuralBrain {
+  const child = cloneBrain(parent);
+  const scale = strength * 1.45;
+
+  const mutateArray = (arr: Float32Array) => {
+    for (let i = 0; i < arr.length; i += 1) {
+      if (rng.next() < rate) {
+        const delta = (rng.next() + rng.next() - 1) * scale;
+        arr[i] = clampWeight(arr[i] + delta);
+      }
+    }
+  };
+
+  mutateArray(child.wIH);
+  mutateArray(child.bH);
+  mutateArray(child.wHO);
+  mutateArray(child.bO);
+
+  return child;
+}
+
+/**
+ * Évalue le réseau de neurones sans aucune allocation mémoire.
+ * `outputs` reçoit : [turn (-1..1), thrust (0..1), bite (-1..1), reproduce (-1..1)].
+ */
+export function evaluateBrain(
+  brain: NeuralBrain,
+  inputs: Float32Array,
+  hiddenScratch: Float32Array,
+  outputs: Float32Array,
+): void {
+  const { wIH, bH, wHO, bO } = brain;
+
+  // Couche cachée (activation tanh)
+  for (let h = 0; h < BRAIN_HIDDEN; h += 1) {
+    let sum = bH[h];
+    const rowOffset = h * BRAIN_INPUTS;
+    for (let i = 0; i < BRAIN_INPUTS; i += 1) {
+      sum += wIH[rowOffset + i] * inputs[i];
+    }
+    hiddenScratch[h] = Math.tanh(sum);
+  }
+
+  // Couche de sortie
+  for (let o = 0; o < BRAIN_OUTPUTS; o += 1) {
+    let sum = bO[o];
+    const rowOffset = o * BRAIN_HIDDEN;
+    for (let h = 0; h < BRAIN_HIDDEN; h += 1) {
+      sum += wHO[rowOffset + h] * hiddenScratch[h];
+    }
+    const act = Math.tanh(sum);
+    outputs[o] = o === BrainOutput.Thrust ? (act + 1) * 0.5 : act;
+  }
+}
+
+/** Distance synaptique moyenne normalisée entre deux cerveaux (pour la spéciation). */
+export function brainDistance(a: NeuralBrain, b: NeuralBrain): number {
+  let diffSum = 0;
+  const totalWeights = a.wIH.length + a.wHO.length;
+
+  for (let i = 0; i < a.wIH.length; i += 1) {
+    diffSum += Math.abs(a.wIH[i] - b.wIH[i]);
+  }
+  for (let i = 0; i < a.wHO.length; i += 1) {
+    diffSum += Math.abs(a.wHO[i] - b.wHO[i]);
+  }
+
+  return diffSum / (totalWeights * 1.2);
+}

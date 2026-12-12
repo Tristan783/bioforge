@@ -14,10 +14,10 @@ export interface NearestResult {
  * Évite les comparaisons O(N²) en ne parcourant que les cellules autour d'un agent.
  */
 export class SpatialGrid {
-  private readonly cols: number;
-  private readonly rows: number;
-  private readonly cellSize: number;
-  private readonly buckets: number[][];
+  public readonly cols: number;
+  public readonly rows: number;
+  public readonly cellSize: number;
+  public readonly buckets: number[][];
 
   constructor(worldWidth: number, worldHeight: number, cellSize = 36) {
     this.cellSize = cellSize;
@@ -82,5 +82,31 @@ export class SpatialGrid {
     }
 
     return bestIndex >= 0 ? { index: bestIndex, distSq: bestDistSq } : null;
+  }
+
+  /**
+   * Visite tous les index contenus dans les cellules intersectant le rayon `maxRadius`.
+   * Permet des filtres personnalisés (cône de vision, espèce, proie/danger) sans allocation.
+   */
+  forEachInRadius(
+    x: number,
+    y: number,
+    maxRadius: number,
+    visitor: (index: number) => void,
+  ): void {
+    const minCol = Math.max(0, Math.floor((x - maxRadius) / this.cellSize));
+    const maxCol = Math.min(this.cols - 1, Math.floor((x + maxRadius) / this.cellSize));
+    const minRow = Math.max(0, Math.floor((y - maxRadius) / this.cellSize));
+    const maxRow = Math.min(this.rows - 1, Math.floor((y + maxRadius) / this.cellSize));
+
+    for (let row = minRow; row <= maxRow; row += 1) {
+      const rowOffset = row * this.cols;
+      for (let col = minCol; col <= maxCol; col += 1) {
+        const bucket = this.buckets[rowOffset + col];
+        for (let i = 0; i < bucket.length; i += 1) {
+          visitor(bucket[i]);
+        }
+      }
+    }
   }
 }

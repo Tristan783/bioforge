@@ -53,6 +53,9 @@ export function HudBar({
   const season = snapshot?.season;
   const plantCount = snapshot?.plantCount ?? 0;
   const creatureCount = snapshot?.creatureCount ?? 0;
+  const activeSpecies = snapshot?.activeSpeciesCount ?? 0;
+  const maxGeneration = snapshot?.maxGeneration ?? 1;
+  const dietCounts = snapshot?.dietCounts ?? { herbivores: 0, omnivores: 0, carnivores: 0 };
   const seasonMeta = season ? SEASON_METADATA[season.season] : SEASON_METADATA.spring;
 
   return (
@@ -121,13 +124,29 @@ export function HudBar({
 
         <div className="h-6 w-px bg-slate-700/80" />
 
-        {/* Indicateurs écosystème & moteur */}
+        {/* Indicateurs écosystème & évolution */}
         <div className="flex items-center gap-3 font-mono text-xs text-slate-300">
           <div>
             <span className="text-slate-500">CRÉATURES </span>
             <span className="font-semibold text-amber-300">
               {creatureCount.toLocaleString('fr-FR')}
             </span>
+          </div>
+          <div
+            className="hidden items-center gap-1.5 sm:flex"
+            title="Herbivores / Omnivores / Carnivores"
+          >
+            <span className="text-emerald-400">H:{dietCounts.herbivores}</span>
+            <span className="text-amber-300">O:{dietCounts.omnivores}</span>
+            <span className="text-rose-400">C:{dietCounts.carnivores}</span>
+          </div>
+          <div>
+            <span className="text-slate-500">ESPÈCES </span>
+            <span className="font-semibold text-violet-300">{activeSpecies}</span>
+          </div>
+          <div className="hidden sm:block">
+            <span className="text-slate-500">GEN </span>
+            <span className="font-semibold text-sky-300">{maxGeneration}</span>
           </div>
           <div>
             <span className="text-slate-500">PLANTES </span>

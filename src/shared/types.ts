@@ -62,9 +62,21 @@ export interface SimulationConfig {
   seasonIntensity: number;
   /** Nombre initial de créatures au démarrage du monde [10 .. 200] */
   initialCreatures: number;
+  /** Probabilité de mutation par gène/poids synaptique [0.01 .. 0.50] */
+  mutationRate: number;
+  /** Amplitude maximale des mutations [0.05 .. 0.60] */
+  mutationStrength: number;
+  /** Repeuplement automatique si toute la population animale s'éteint */
+  autoReseed: boolean;
   /** Dimensions monde dérivées de mapSize (calculées automatiquement) */
   worldWidth: number;
   worldHeight: number;
+}
+
+export interface DietCounts {
+  herbivores: number;
+  omnivores: number;
+  carnivores: number;
 }
 
 export const enum BiomeId {
@@ -177,11 +189,15 @@ export interface SimulationSnapshot {
   /** Buffer plat : [x, y, energy, kind] × plantCount (4 floats par plante) */
   plantBuffer: Float32Array;
   creatureCount: number;
-  /** Buffer plat : [x, y, angle, size, energy, hue, swimPhase] × creatureCount */
+  /** Buffer plat : [x, y, angle, size, energy, hue, swimPhase, diet] × creatureCount */
   creatureBuffer: Float32Array;
   carcassCount: number;
   /** Buffer plat : [x, y, decayRatio] × carcassCount */
   carcassBuffer: Float32Array;
+  activeSpeciesCount: number;
+  totalSpeciesCount: number;
+  maxGeneration: number;
+  dietCounts: DietCounts;
 }
 
 export function resolveConfigDimensions(
@@ -207,6 +223,9 @@ export const DEFAULT_SIMULATION_CONFIG: SimulationConfig = {
   baseHumidity: 0.55,
   seasonIntensity: 0.65,
   initialCreatures: 60,
+  mutationRate: 0.12,
+  mutationStrength: 0.2,
+  autoReseed: true,
   worldWidth: MAP_SIZE_DIMENSIONS.medium.cols * MAP_SIZE_DIMENSIONS.medium.cellSize,
   worldHeight: MAP_SIZE_DIMENSIONS.medium.rows * MAP_SIZE_DIMENSIONS.medium.cellSize,
 };
@@ -214,5 +233,5 @@ export const DEFAULT_SIMULATION_CONFIG: SimulationConfig = {
 export const BASE_TICKS_PER_SECOND = 60;
 export const TICKS_PER_YEAR = 7200; // 2 minutes par année à ×1 (30 s par saison)
 export const PLANT_STRIDE = 4; // [x, y, energy, kind]
-export const CREATURE_STRIDE = 7; // [x, y, angle, size, energy, hue, swimPhase]
+export const CREATURE_STRIDE = 8; // [x, y, angle, size, energy, hue, swimPhase, diet]
 export const CARCASS_STRIDE = 3; // [x, y, decayRatio]

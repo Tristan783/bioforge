@@ -1,6 +1,7 @@
 import {
   DEFAULT_SIMULATION_CONFIG,
   resolveConfigDimensions,
+  type DietCounts,
   type SeasonState,
   type SimulationConfig,
   type SimulationSnapshot,
@@ -18,7 +19,8 @@ const PLANT_UPDATE_INTERVAL = 4;
 /**
  * Moteur de simulation BioForge (100 % pur, sans aucune dépendance au DOM ou à React).
  *
- * Step 3 : intègre les créatures mobiles, leur physique terrain, l'alimentation et les carcasses.
+ * Step 4 : intègre les génomes continus, cerveaux neuronaux, chaîne alimentaire complète
+ * et détection automatique d'espèces.
  */
 export class Simulation {
   private config: SimulationConfig;
@@ -73,6 +75,22 @@ export class Simulation {
     return this.creatures.carcassCount;
   }
 
+  get activeSpeciesCount(): number {
+    return this.creatures.activeSpecies;
+  }
+
+  get totalSpeciesCount(): number {
+    return this.creatures.totalSpecies;
+  }
+
+  get maxGeneration(): number {
+    return this.creatures.highestGeneration;
+  }
+
+  get dietCounts(): DietCounts {
+    return this.creatures.currentDietCounts;
+  }
+
   /** Fait avancer la simulation d'un pas de temps fixe (1 tick). */
   step(): void {
     this.tickCount += 1;
@@ -82,12 +100,45 @@ export class Simulation {
       this.plants.update(this.terrainData, this.rng, this.seasonState, PLANT_UPDATE_INTERVAL);
     }
 
-    this.creatures.update(this.terrainData, this.plants, this.rng, this.seasonState);
+    this.creatures.update(
+      this.terrainData,
+      this.plants,
+      this.rng,
+      this.seasonState,
+      this.config,
+      this.tickCount,
+    );
 
     this.heartbeatPhase = (this.heartbeatPhase + 0.04 + this.rng.next() * 0.005) % (Math.PI * 2);
   }
 
-  /** Réinitialise la simulation et régénère terrain, plantes et créatures. */
+  /**
+   * Applique une mise à jour de configuration.
+   * Retourne `true` si le terrain / la population doivent être régénérés (reset),
+   * ou `false` si seuls des paramètres évolutifs/climatiques à chaud ont changé.
+   */
+  applyConfig(partial: Partial<SimulationConfig>): boolean {
+    const next = resolveConfigDimensions(partial, this.config);
+    const needsReset =
+      next.seed !== this.config.seed ||
+      next.mapSize !== this.config.mapSize ||
+      next.seaLevel !== this.config.seaLevel ||
+      next.mountainStrength !== this.config.mountainStrength ||
+      next.baseTemperature !== this.config.baseTemperature ||
+      next.baseHumidity !== this.config.baseHumidity ||
+      next.initialCreatures !== this.config.initialCreatures;
+
+    if (needsReset) {
+      this.reset(next);
+      return true;
+    }
+
+    this.config = next;
+    this.seasonState = getSeasonState(this.tickCount, this.config.seasonIntensity);
+    return false;
+  }
+
+  /** Réinitialise la simulation et régénère terrain, plantes, créatures et lignées. */
   reset(nextConfig?: Partial<SimulationConfig>): void {
     this.config = resolveConfigDimensions(nextConfig ?? {}, this.config);
     this.rng = new SeededRng(this.config.seed);
@@ -122,6 +173,10 @@ export class Simulation {
       creatureBuffer: this.creatures.packCreatureBuffer(),
       carcassCount: this.creatures.carcassCount,
       carcassBuffer: this.creatures.packCarcassBuffer(),
+      activeSpeciesCount: this.creatures.activeSpecies,
+      totalSpeciesCount: this.creatures.totalSpecies,
+      maxGeneration: this.creatures.highestGeneration,
+      dietCounts: { ...this.creatures.currentDietCounts },
     };
   }
 }
