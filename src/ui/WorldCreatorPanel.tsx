@@ -223,6 +223,22 @@ export function WorldCreatorPanel({
             className="h-1.5 w-full cursor-pointer accent-emerald-400"
           />
         </div>
+
+        <div>
+          <div className="mb-1 flex justify-between text-xs">
+            <span className="text-slate-300">Population initiale</span>
+            <span className="font-mono text-emerald-300">{config.initialCreatures}</span>
+          </div>
+          <input
+            type="range"
+            min={10}
+            max={200}
+            step={5}
+            value={config.initialCreatures}
+            onChange={(e) => onChangeConfig({ initialCreatures: Number(e.target.value) })}
+            className="h-1.5 w-full cursor-pointer accent-emerald-400"
+          />
+        </div>
       </div>
 
       {/* Sélecteur de calque / vue */}

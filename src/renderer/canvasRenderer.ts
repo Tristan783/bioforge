@@ -1,4 +1,6 @@
 import {
+  CARCASS_STRIDE,
+  CREATURE_STRIDE,
   PLANT_STRIDE,
   type BiomeId,
   type HoveredCellInfo,
@@ -194,9 +196,17 @@ export class CanvasRenderer {
       ctx.fillRect(0, 0, worldWidth, worldHeight);
     }
 
-    // 2. Dessin des plantes individuelles (uniquement en vue Biomes pour garder les calques météo lisibles)
-    if (this.viewMode === 'biome' && this.snapshot && this.snapshot.plantCount > 0) {
-      this.drawPlants(ctx, this.snapshot);
+    // 2. Dessin des plantes, carcasses et créatures (en vue Biomes pour garder les calques météo lisibles)
+    if (this.viewMode === 'biome' && this.snapshot) {
+      if (this.snapshot.plantCount > 0) {
+        this.drawPlants(ctx, this.snapshot);
+      }
+      if (this.snapshot.carcassCount > 0) {
+        this.drawCarcasses(ctx, this.snapshot);
+      }
+      if (this.snapshot.creatureCount > 0) {
+        this.drawCreatures(ctx, this.snapshot);
+      }
     }
 
     // Cadre fin autour du terrarium
@@ -246,6 +256,103 @@ export class CanvasRenderer {
         ctx.arc(x - radius * 0.2, y - radius * 0.2, radius * 0.36, 0, Math.PI * 2);
         ctx.fill();
       }
+    }
+  }
+
+  private drawCarcasses(ctx: CanvasRenderingContext2D, snapshot: SimulationSnapshot): void {
+    const buf = snapshot.carcassBuffer;
+    const count = snapshot.carcassCount;
+
+    for (let i = 0; i < count; i += 1) {
+      const base = i * CARCASS_STRIDE;
+      const x = buf[base];
+      const y = buf[base + 1];
+      const ratio = buf[base + 2];
+
+      const alpha = 0.22 + ratio * 0.65;
+      const radius = 2.1 + ratio * 1.5;
+
+      ctx.fillStyle = `rgba(156, 78, 72, ${alpha})`;
+      ctx.beginPath();
+      ctx.ellipse(x, y, radius * 1.2, radius * 0.85, (i * 0.9) % Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = `rgba(226, 198, 178, ${alpha * 0.7})`;
+      ctx.beginPath();
+      ctx.arc(x, y, radius * 0.42, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  private drawCreatures(ctx: CanvasRenderingContext2D, snapshot: SimulationSnapshot): void {
+    const buf = snapshot.creatureBuffer;
+    const count = snapshot.creatureCount;
+
+    for (let i = 0; i < count; i += 1) {
+      const base = i * CREATURE_STRIDE;
+      const x = buf[base];
+      const y = buf[base + 1];
+      const angle = buf[base + 2];
+      const size = buf[base + 3];
+      const energy = buf[base + 4];
+      const hue = Math.round(buf[base + 5]);
+      const swimPhase = buf[base + 6];
+
+      const wag = Math.sin(swimPhase) * size * 0.42;
+      const widthScale = 0.62 + Math.min(0.26, energy * 0.16);
+      const rx = size * 1.15;
+      const ry = size * widthScale;
+
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+
+      // Ombre douce au sol
+      ctx.fillStyle = 'rgba(6, 10, 16, 0.34)';
+      ctx.beginPath();
+      ctx.ellipse(0.6, 1.1, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Petite queue / nageoire ondulante
+      ctx.strokeStyle = `hsl(${hue}, 62%, 44%)`;
+      ctx.lineWidth = Math.max(1.2, size * 0.28);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-rx * 0.8, 0);
+      ctx.quadraticCurveTo(-rx * 1.35, wag * 0.6, -rx * 1.75, wag);
+      ctx.stroke();
+
+      // Corps en goutte / ovale organique
+      ctx.fillStyle = `hsl(${hue}, 70%, 54%)`;
+      ctx.strokeStyle = `hsl(${hue}, 76%, 28%)`;
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(rx, 0);
+      ctx.bezierCurveTo(rx * 0.55, -ry * 1.15, -rx * 0.65, -ry * 0.95, -rx, 0);
+      ctx.bezierCurveTo(-rx * 0.65, ry * 0.95, rx * 0.55, ry * 1.15, rx, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Deux yeux orientés vers l'avant
+      const eyeX = rx * 0.42;
+      const eyeY = ry * 0.44;
+      const eyeR = Math.max(0.95, size * 0.22);
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.arc(eyeX, -eyeY, eyeR, 0, Math.PI * 2);
+      ctx.arc(eyeX, eyeY, eyeR, 0, Math.PI * 2);
+      ctx.fill();
+
+      const pupilR = eyeR * 0.54;
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(eyeX + eyeR * 0.28, -eyeY, pupilR, 0, Math.PI * 2);
+      ctx.arc(eyeX + eyeR * 0.28, eyeY, pupilR, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
     }
   }
 

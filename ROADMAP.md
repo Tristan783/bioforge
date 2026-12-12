@@ -48,16 +48,16 @@ Ce document découpe la construction de **BioForge** en étapes progressives. Ch
 
 ---
 
-## Step 3 — Premières créatures & Physique de base
+## Step 3 — Premières créatures & Physique de base *(Terminé)*
 
 **Objectif :** Introduire des agents mobiles dans le terrarium et valider la physique, l'énergie et les performances.
 
-- [ ] Définir la structure d'une créature (position, angle, vitesse, énergie, âge, taille, couleur)
-- [ ] Implémenter une **grille spatiale** dans `src/engine/` pour des recherches de voisinage rapides
-- [ ] Gérer les déplacements, les bordures du monde et les obstacles (eau / montagnes infranchissables ou pénalisantes)
-- [ ] Ajouter le métabolisme (coût d'exister + coût de déplacement), l'alimentation sur les plantes et la mort (apparition de **carcasses** qui se décomposent lentement)
-- [ ] Implémenter un comportement simple temporaire (aller vers la nourriture proche, éviter l'eau) pour valider le cycle de vie
-- [ ] Dessiner les créatures de façon organique et expressive (corps, yeux, orientation, léger mouvement)
+- [x] Définir la structure d'une créature (position, angle, vitesse, énergie, âge, taille, couleur)
+- [x] Implémenter une **grille spatiale** dans `src/engine/` pour des recherches de voisinage rapides
+- [x] Gérer les déplacements, les bordures du monde et les obstacles (eau / montagnes infranchissables ou pénalisantes)
+- [x] Ajouter le métabolisme (coût d'exister + coût de déplacement), l'alimentation sur les plantes et la mort (apparition de **carcasses** qui se décomposent lentement)
+- [x] Implémenter un comportement simple temporaire (aller vers la nourriture proche, éviter l'eau) pour valider le cycle de vie
+- [x] Dessiner les créatures de façon organique et expressive (corps, yeux, orientation, léger mouvement)
 
 **Critère de validation :** Des centaines de créatures vivent, mangent, bougent et meurent à 60 FPS sur la carte saisonnière.
 

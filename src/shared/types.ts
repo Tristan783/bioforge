@@ -19,11 +19,32 @@ export interface SeasonState {
 
 export const MAP_SIZE_DIMENSIONS: Record<
   MapSizePreset,
-  { cols: number; rows: number; cellSize: number; label: string; maxPlants: number }
+  {
+    cols: number;
+    rows: number;
+    cellSize: number;
+    label: string;
+    maxPlants: number;
+    maxCreatures: number;
+  }
 > = {
-  small: { cols: 240, rows: 150, cellSize: 4, label: 'Petite', maxPlants: 750 },
-  medium: { cols: 360, rows: 225, cellSize: 4, label: 'Moyenne', maxPlants: 1300 },
-  large: { cols: 480, rows: 300, cellSize: 4, label: 'Grande', maxPlants: 2000 },
+  small: { cols: 240, rows: 150, cellSize: 4, label: 'Petite', maxPlants: 750, maxCreatures: 350 },
+  medium: {
+    cols: 360,
+    rows: 225,
+    cellSize: 4,
+    label: 'Moyenne',
+    maxPlants: 1300,
+    maxCreatures: 600,
+  },
+  large: {
+    cols: 480,
+    rows: 300,
+    cellSize: 4,
+    label: 'Grande',
+    maxPlants: 2000,
+    maxCreatures: 900,
+  },
 };
 
 export interface SimulationConfig {
@@ -39,6 +60,8 @@ export interface SimulationConfig {
   baseHumidity: number;
   /** Intensité des saisons dans [0.0 .. 1.0] */
   seasonIntensity: number;
+  /** Nombre initial de créatures au démarrage du monde [10 .. 200] */
+  initialCreatures: number;
   /** Dimensions monde dérivées de mapSize (calculées automatiquement) */
   worldWidth: number;
   worldHeight: number;
@@ -153,6 +176,12 @@ export interface SimulationSnapshot {
   plantCount: number;
   /** Buffer plat : [x, y, energy, kind] × plantCount (4 floats par plante) */
   plantBuffer: Float32Array;
+  creatureCount: number;
+  /** Buffer plat : [x, y, angle, size, energy, hue, swimPhase] × creatureCount */
+  creatureBuffer: Float32Array;
+  carcassCount: number;
+  /** Buffer plat : [x, y, decayRatio] × carcassCount */
+  carcassBuffer: Float32Array;
 }
 
 export function resolveConfigDimensions(
@@ -177,6 +206,7 @@ export const DEFAULT_SIMULATION_CONFIG: SimulationConfig = {
   baseTemperature: 16,
   baseHumidity: 0.55,
   seasonIntensity: 0.65,
+  initialCreatures: 60,
   worldWidth: MAP_SIZE_DIMENSIONS.medium.cols * MAP_SIZE_DIMENSIONS.medium.cellSize,
   worldHeight: MAP_SIZE_DIMENSIONS.medium.rows * MAP_SIZE_DIMENSIONS.medium.cellSize,
 };
@@ -184,3 +214,5 @@ export const DEFAULT_SIMULATION_CONFIG: SimulationConfig = {
 export const BASE_TICKS_PER_SECOND = 60;
 export const TICKS_PER_YEAR = 7200; // 2 minutes par année à ×1 (30 s par saison)
 export const PLANT_STRIDE = 4; // [x, y, energy, kind]
+export const CREATURE_STRIDE = 7; // [x, y, angle, size, energy, hue, swimPhase]
+export const CARCASS_STRIDE = 3; // [x, y, decayRatio]

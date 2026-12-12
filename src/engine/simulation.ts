@@ -7,6 +7,7 @@ import {
   type SimulationSpeed,
   type TerrainData,
 } from '../shared/types';
+import { CreatureSystem } from './creatures';
 import { PlantSystem } from './plants';
 import { SeededRng } from './rng';
 import { getSeasonState } from './seasons';
@@ -17,7 +18,7 @@ const PLANT_UPDATE_INTERVAL = 4;
 /**
  * Moteur de simulation BioForge (100 % pur, sans aucune dépendance au DOM ou à React).
  *
- * Step 2 : intègre le cycle des saisons et la dynamique des plantes individuelles.
+ * Step 3 : intègre les créatures mobiles, leur physique terrain, l'alimentation et les carcasses.
  */
 export class Simulation {
   private config: SimulationConfig;
@@ -25,6 +26,7 @@ export class Simulation {
   private terrainData: TerrainData;
   private seasonState: SeasonState;
   private plants: PlantSystem;
+  private creatures: CreatureSystem;
   private tickCount = 0;
   private heartbeatPhase = 0;
 
@@ -39,6 +41,7 @@ export class Simulation {
       this.rng,
       this.seasonState,
     );
+    this.creatures = new CreatureSystem(this.terrainData, this.config, this.rng);
     this.heartbeatPhase = this.rng.next() * Math.PI * 2;
   }
 
@@ -62,6 +65,14 @@ export class Simulation {
     return this.plants.count;
   }
 
+  get creatureCount(): number {
+    return this.creatures.count;
+  }
+
+  get carcassCount(): number {
+    return this.creatures.carcassCount;
+  }
+
   /** Fait avancer la simulation d'un pas de temps fixe (1 tick). */
   step(): void {
     this.tickCount += 1;
@@ -71,10 +82,12 @@ export class Simulation {
       this.plants.update(this.terrainData, this.rng, this.seasonState, PLANT_UPDATE_INTERVAL);
     }
 
+    this.creatures.update(this.terrainData, this.plants, this.rng, this.seasonState);
+
     this.heartbeatPhase = (this.heartbeatPhase + 0.04 + this.rng.next() * 0.005) % (Math.PI * 2);
   }
 
-  /** Réinitialise la simulation et régénère le terrain + les plantes. */
+  /** Réinitialise la simulation et régénère terrain, plantes et créatures. */
   reset(nextConfig?: Partial<SimulationConfig>): void {
     this.config = resolveConfigDimensions(nextConfig ?? {}, this.config);
     this.rng = new SeededRng(this.config.seed);
@@ -87,6 +100,7 @@ export class Simulation {
       this.rng,
       this.seasonState,
     );
+    this.creatures = new CreatureSystem(this.terrainData, this.config, this.rng);
     this.heartbeatPhase = this.rng.next() * Math.PI * 2;
   }
 
@@ -104,6 +118,10 @@ export class Simulation {
       season: { ...this.seasonState },
       plantCount: this.plants.count,
       plantBuffer: this.plants.packBuffer(),
+      creatureCount: this.creatures.count,
+      creatureBuffer: this.creatures.packCreatureBuffer(),
+      carcassCount: this.creatures.carcassCount,
+      carcassBuffer: this.creatures.packCarcassBuffer(),
     };
   }
 }

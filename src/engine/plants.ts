@@ -200,6 +200,35 @@ export class PlantSystem {
     }
   }
 
+  /**
+   * Consomme une plante sans décaler les indices du tableau pendant le tick en cours
+   * (préserve la cohérence de la grille spatiale). Appeler `compactConsumed()` en fin de tick.
+   */
+  consumePlant(index: number): number {
+    const plant = this.plants[index];
+    if (!plant || plant.energy <= 0.04) return 0;
+
+    const harvested = plant.energy;
+    plant.energy = 0;
+    this.cellOccupancy[plant.cellIdx] = 0;
+    return harvested;
+  }
+
+  /** Supprime les plantes consommées à l'issue d'un tick de créatures. */
+  compactConsumed(): void {
+    const plants = this.plants;
+    let writeIdx = 0;
+    for (let i = 0; i < plants.length; i += 1) {
+      const p = plants[i];
+      if (p.energy > 0.04) {
+        plants[writeIdx++] = p;
+      } else {
+        this.cellOccupancy[p.cellIdx] = 0;
+      }
+    }
+    plants.length = writeIdx;
+  }
+
   /** Empaquette toutes les plantes dans un Float32Array compact [x, y, energy, kind, ...]. */
   packBuffer(): Float32Array {
     const buf = new Float32Array(this.plants.length * PLANT_STRIDE);

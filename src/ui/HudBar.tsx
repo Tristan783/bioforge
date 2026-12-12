@@ -52,6 +52,7 @@ export function HudBar({
   const tps = snapshot?.ticksPerSecond ?? 0;
   const season = snapshot?.season;
   const plantCount = snapshot?.plantCount ?? 0;
+  const creatureCount = snapshot?.creatureCount ?? 0;
   const seasonMeta = season ? SEASON_METADATA[season.season] : SEASON_METADATA.spring;
 
   return (
@@ -122,6 +123,12 @@ export function HudBar({
 
         {/* Indicateurs écosystème & moteur */}
         <div className="flex items-center gap-3 font-mono text-xs text-slate-300">
+          <div>
+            <span className="text-slate-500">CRÉATURES </span>
+            <span className="font-semibold text-amber-300">
+              {creatureCount.toLocaleString('fr-FR')}
+            </span>
+          </div>
           <div>
             <span className="text-slate-500">PLANTES </span>
             <span className="font-semibold text-emerald-300">
