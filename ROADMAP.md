@@ -77,18 +77,18 @@ Ce document découpe la construction de **BioForge** en étapes progressives. Ch
 
 ---
 
-## Step 5 — Observatoire scientifique & Mode ×50 avancé
+## Step 5 — Observatoire scientifique & Mode ×50 avancé *(Terminé)*
 
 **Objectif :** Donner à l'utilisateur tous les outils d'observation pour comprendre ce qui se passe dans son écosystème.
 
-- [ ] Sélection d'une créature au clic + **suivi caméra automatique**
-- [ ] **Inspecteur de créature en direct** : fiche complète (espèce, génération, âge, énergie, régime, traits, descendants) + **visualisation animée du réseau de neurones**
-- [ ] **Calques d'observation** activables : cônes de vision, traces de déplacement, indicateurs d'énergie / régime
-- [ ] **Tableau de bord scientifique** :
+- [x] Sélection d'une créature au clic + **suivi caméra automatique**
+- [x] **Inspecteur de créature en direct** : fiche complète (espèce, génération, âge, énergie, régime, traits, descendants) + **visualisation animée du réseau de neurones**
+- [x] **Calques d'observation** activables : cônes de vision, traces de déplacement, indicateurs d'énergie / régime
+- [x] **Tableau de bord scientifique** :
   - Courbes temporelles de populations (plantes, herbivores, omnivores, carnivores, espèces)
   - Courbes de dérive génétique (taille, vitesse, vision moyennes)
   - **Arbre phylogénétique** des lignées
-- [ ] Mode **avance rapide / headless** optimisé pour sauter des centaines de générations sans ramer
+- [x] Mode **avance rapide / headless** optimisé pour sauter des centaines de générations sans ramer
 
 **Critère de validation :** L'observatoire permet de suivre une lignée en détail, de voir son cerveau réagir en temps réel et de lire l'histoire évolutive du monde sur les graphiques.
 
@@ -104,6 +104,17 @@ Ce document découpe la construction de **BioForge** en étapes progressives. Ch
 - [ ] Partage rapide d'une graine RNG + paramètres de monde
 
 **Critère de validation :** On peut sauvegarder une simulation en cours, fermer le navigateur, revenir plus tard (ou importer un fichier `.bioforge.json`) et reprendre exactement au même tick.
+
+---
+
+## Step 7 — Équilibrage écologique, Niches & Vie aquatique *(Notes & Pistes d'amélioration)*
+
+**Objectif :** Enrichir la diversité des niches évolutives et lisser les cycles climatiques et phylogénétiques.
+
+- [ ] **Adoucir les hivers & cycles de vie** : éviter que la population ne s'effondre presque à zéro chaque hiver (durée de vie, réserves hivernales / plantes vivaces résistantes au froid)
+- [ ] **Diversifier les sources de nourriture terrestres** : ressources demandant une grande taille vs petite taille (éviter que tout le monde converge vers la même taille et vitesse maximale)
+- [ ] **Écosystème aquatique & amphibiens** : algues / plancton qui poussent dans l'eau (moins sensibles aux saisons), trait génétique aquatique/nage permettant l'émergence de poissons/amphibiens herbivores et de prédateurs aquatiques
+- [ ] **Spéciation & Arbre phylogénétique plus lisibles** : élargir le seuil d'espèce (ou regrouper/filtrer les micro-espèces éphémères) pour un vrai arbre lisible à quelques dizaines de branches plutôt que des milliers
 
 ---
 

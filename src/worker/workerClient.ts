@@ -12,10 +12,7 @@ export interface WorkerClientHandlers {
   onError?: (message: string) => void;
 }
 
-function configMatches(
-  partial: Partial<SimulationConfig>,
-  full: SimulationConfig,
-): boolean {
+function configMatches(partial: Partial<SimulationConfig>, full: SimulationConfig): boolean {
   for (const key of Object.keys(partial) as (keyof SimulationConfig)[]) {
     if (partial[key] !== undefined && partial[key] !== full[key]) {
       return false;
@@ -26,10 +23,6 @@ function configMatches(
 
 /**
  * Client typé côté thread principal pour communiquer avec le Web Worker de simulation.
- *
- * Intègre un mécanisme de coalescing pour `updateConfig` : si le Worker est déjà en train
- * de traiter une mise à jour, on ne garde que la toute dernière configuration demandée afin
- * d'éviter toute file d'attente ou retard quand l'utilisateur glisse vite un curseur.
  */
 export class SimulationWorkerClient {
   private worker: Worker;
@@ -119,6 +112,18 @@ export class SimulationWorkerClient {
 
   setSpeed(speed: SimulationSpeed): void {
     this.send({ type: 'SET_SPEED', speed });
+  }
+
+  advanceTicks(count: number): void {
+    this.send({ type: 'ADVANCE_TICKS', count });
+  }
+
+  selectCreature(creatureId: number | null): void {
+    this.send({ type: 'SELECT_CREATURE', creatureId });
+  }
+
+  setObservatoryOpen(open: boolean): void {
+    this.send({ type: 'SET_OBSERVATORY_OPEN', open });
   }
 
   reset(config?: Partial<SimulationConfig>): void {

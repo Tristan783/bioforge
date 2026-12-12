@@ -1,3 +1,4 @@
+import type { SpeciesSummary } from '../shared/types';
 import { brainDistance, cloneBrain, type NeuralBrain } from './brain';
 import { cloneGenome, genomeDistance, type Genome } from './genome';
 import type { SeededRng } from './rng';
@@ -202,5 +203,20 @@ export class SpeciesRegistry {
     }
 
     return activeCount;
+  }
+
+  /** Retourne un résumé léger de toutes les lignées pour l'arbre phylogénétique. */
+  getSummaries(): SpeciesSummary[] {
+    return this.speciesList.map((sp) => ({
+      id: sp.id,
+      name: sp.name,
+      parentId: sp.parentId,
+      hue: sp.hue,
+      createdTick: sp.createdTick,
+      extinctTick: sp.extinctTick,
+      livingCount: sp.livingCount,
+      totalBorn: sp.totalBorn,
+      founderDiet: sp.founderGenome.diet,
+    }));
   }
 }

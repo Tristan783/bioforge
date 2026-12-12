@@ -4,6 +4,7 @@ import {
   CREATURE_STRIDE,
   MAP_SIZE_DIMENSIONS,
   type DietCounts,
+  type InspectedCreatureDetail,
   type SeasonState,
   type SimulationConfig,
   type TerrainData,
@@ -44,8 +45,9 @@ export interface Creature {
   speciesId: number;
   generation: number;
   offspringCount: number;
-  /** Dernières entrées/sorties mémorisées pour l'inspecteur neuronal (Step 5) */
+  /** Dernières entrées/activations cachées/sorties mémorisées pour l'inspecteur neuronal (Step 5) */
   lastInputs: Float32Array;
+  lastHidden: Float32Array;
   lastOutputs: Float32Array;
 }
 
@@ -106,8 +108,6 @@ export class CreatureSystem {
   private activeSpeciesCount = 0;
   private maxGeneration = 1;
   private dietCounts: DietCounts = { herbivores: 0, omnivores: 0, carnivores: 0 };
-
-  private readonly hiddenScratch = new Float32Array(BRAIN_HIDDEN);
 
   constructor(terrain: TerrainData, config: SimulationConfig, rng: SeededRng) {
     const worldW = terrain.cols * terrain.cellSize;
@@ -245,6 +245,7 @@ export class CreatureSystem {
         generation: 1,
         offspringCount: 0,
         lastInputs: new Float32Array(BRAIN_INPUTS),
+        lastHidden: new Float32Array(BRAIN_HIDDEN),
         lastOutputs: new Float32Array(BRAIN_OUTPUTS),
       });
     }
@@ -572,7 +573,7 @@ export class CreatureSystem {
         Math.min(1, (terrain.elevation[idxAhead] - terrain.elevation[idxBehind]) / 0.12),
       );
 
-      evaluateBrain(c.brain, inputs, this.hiddenScratch, c.lastOutputs);
+      evaluateBrain(c.brain, inputs, c.lastHidden, c.lastOutputs);
 
       const turnOut = c.lastOutputs[BrainOutput.Turn];
       const thrustOut = c.lastOutputs[BrainOutput.Thrust];
@@ -722,6 +723,7 @@ export class CreatureSystem {
           generation: c.generation + 1,
           offspringCount: 0,
           lastInputs: new Float32Array(BRAIN_INPUTS),
+          lastHidden: new Float32Array(BRAIN_HIDDEN),
           lastOutputs: new Float32Array(BRAIN_OUTPUTS),
         });
       }
@@ -768,7 +770,72 @@ export class CreatureSystem {
     this.refreshMetrics(tick);
   }
 
-  /** Empaquette les créatures : [x, y, angle, size, energy, hue, swimPhase, diet] × N */
+  /** Retourne la fiche complète et les poids neuronaux d'une créature inspectée. */
+  getInspectedDetail(creatureId: number): InspectedCreatureDetail | null {
+    for (let i = 0; i < this.creatures.length; i += 1) {
+      const c = this.creatures[i];
+      if (c.id === creatureId && c.energy > 0) {
+        const sp = this.species.getById(c.speciesId);
+        return {
+          id: c.id,
+          x: c.x,
+          y: c.y,
+          speciesId: c.speciesId,
+          speciesName: sp?.name ?? `Espèce #${c.speciesId}`,
+          speciesHue: sp?.hue ?? c.genome.hue,
+          generation: c.generation,
+          age: c.age,
+          maxAge: c.maxAge,
+          energy: c.energy,
+          maxEnergy: c.maxEnergy,
+          speed: c.speed,
+          offspringCount: c.offspringCount,
+          size: c.genome.size,
+          maxSpeed: c.genome.maxSpeed,
+          visionRange: c.genome.visionRange,
+          visionFov: c.genome.visionFov,
+          diet: c.genome.diet,
+          optimalTemp: c.genome.optimalTemp,
+          inputs: Array.from(c.lastInputs),
+          hidden: Array.from(c.lastHidden),
+          outputs: Array.from(c.lastOutputs),
+          wIH: Array.from(c.brain.wIH),
+          wHO: Array.from(c.brain.wHO),
+        };
+      }
+    }
+    return null;
+  }
+
+  /** Calcule les moyennes génétiques de la population vivante pour les courbes d'évolution. */
+  getGeneticAverages(): { avgSize: number; avgSpeed: number; avgVision: number; avgDiet: number } {
+    const n = this.creatures.length;
+    if (n === 0) {
+      return { avgSize: 0, avgSpeed: 0, avgVision: 0, avgDiet: 0 };
+    }
+    let sumSize = 0;
+    let sumSpeed = 0;
+    let sumVision = 0;
+    let sumDiet = 0;
+    for (let i = 0; i < n; i += 1) {
+      const g = this.creatures[i].genome;
+      sumSize += g.size;
+      sumSpeed += g.maxSpeed;
+      sumVision += g.visionRange;
+      sumDiet += g.diet;
+    }
+    return {
+      avgSize: sumSize / n,
+      avgSpeed: sumSpeed / n,
+      avgVision: sumVision / n,
+      avgDiet: sumDiet / n,
+    };
+  }
+
+  /**
+   * Empaquette les créatures :
+   * [x, y, angle, size, energyRatio, hue, swimPhase, diet, id, visionRange, visionFov] × N
+   */
   packCreatureBuffer(): Float32Array {
     const buf = new Float32Array(this.creatures.length * CREATURE_STRIDE);
     for (let i = 0; i < this.creatures.length; i += 1) {
@@ -778,10 +845,13 @@ export class CreatureSystem {
       buf[base + 1] = c.y;
       buf[base + 2] = c.angle;
       buf[base + 3] = c.genome.size;
-      buf[base + 4] = c.energy;
+      buf[base + 4] = Math.max(0, Math.min(1, c.energy / c.maxEnergy));
       buf[base + 5] = c.genome.hue;
       buf[base + 6] = c.swimPhase;
       buf[base + 7] = c.genome.diet;
+      buf[base + 8] = c.id;
+      buf[base + 9] = c.genome.visionRange;
+      buf[base + 10] = c.genome.visionFov;
     }
     return buf;
   }

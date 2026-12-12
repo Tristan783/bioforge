@@ -1,4 +1,64 @@
-export type SimulationSpeed = 1 | 2 | 5 | 15 | 50;
+export type SimulationSpeed = 1 | 2 | 5 | 15 | 50 | 'turbo';
+
+export type VisionOverlayMode = 'off' | 'selected' | 'all';
+
+export interface ObservationOverlays {
+  vision: VisionOverlayMode;
+  trails: boolean;
+  energyBars: boolean;
+}
+
+export interface InspectedCreatureDetail {
+  id: number;
+  x: number;
+  y: number;
+  speciesId: number;
+  speciesName: string;
+  speciesHue: number;
+  generation: number;
+  age: number;
+  maxAge: number;
+  energy: number;
+  maxEnergy: number;
+  speed: number;
+  offspringCount: number;
+  size: number;
+  maxSpeed: number;
+  visionRange: number;
+  visionFov: number;
+  diet: number;
+  optimalTemp: number;
+  inputs: number[];
+  hidden: number[];
+  outputs: number[];
+  wIH: number[];
+  wHO: number[];
+}
+
+export interface HistoryPoint {
+  tick: number;
+  plants: number;
+  herbivores: number;
+  omnivores: number;
+  carnivores: number;
+  activeSpecies: number;
+  avgSize: number;
+  avgSpeed: number;
+  avgVision: number;
+  avgDiet: number;
+}
+
+export interface SpeciesSummary {
+  id: number;
+  name: string;
+  parentId: number | null;
+  hue: number;
+  createdTick: number;
+  extinctTick: number | null;
+  livingCount: number;
+  totalBorn: number;
+  founderDiet: number;
+}
 
 export type MapSizePreset = 'small' | 'medium' | 'large';
 
@@ -189,7 +249,7 @@ export interface SimulationSnapshot {
   /** Buffer plat : [x, y, energy, kind] × plantCount (4 floats par plante) */
   plantBuffer: Float32Array;
   creatureCount: number;
-  /** Buffer plat : [x, y, angle, size, energy, hue, swimPhase, diet] × creatureCount */
+  /** Buffer plat : [x, y, angle, size, energyRatio, hue, swimPhase, diet, id, visionRange, visionFov] × creatureCount */
   creatureBuffer: Float32Array;
   carcassCount: number;
   /** Buffer plat : [x, y, decayRatio] × carcassCount */
@@ -198,6 +258,13 @@ export interface SimulationSnapshot {
   totalSpeciesCount: number;
   maxGeneration: number;
   dietCounts: DietCounts;
+  headlessActive: boolean;
+  advanceRemainingTicks: number;
+  selectedCreature: InspectedCreatureDetail | null;
+  observatoryData: {
+    history: HistoryPoint[];
+    species: SpeciesSummary[];
+  } | null;
 }
 
 export function resolveConfigDimensions(
@@ -233,5 +300,5 @@ export const DEFAULT_SIMULATION_CONFIG: SimulationConfig = {
 export const BASE_TICKS_PER_SECOND = 60;
 export const TICKS_PER_YEAR = 7200; // 2 minutes par année à ×1 (30 s par saison)
 export const PLANT_STRIDE = 4; // [x, y, energy, kind]
-export const CREATURE_STRIDE = 8; // [x, y, angle, size, energy, hue, swimPhase, diet]
+export const CREATURE_STRIDE = 11; // [x, y, angle, size, energyRatio, hue, swimPhase, diet, id, visionRange, visionFov]
 export const CARCASS_STRIDE = 3; // [x, y, decayRatio]

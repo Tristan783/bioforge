@@ -9,6 +9,7 @@ import {
   type TerrainData,
 } from '../shared/types';
 import { CreatureSystem } from './creatures';
+import { HistoryTracker } from './history';
 import { PlantSystem } from './plants';
 import { SeededRng } from './rng';
 import { getSeasonState } from './seasons';
@@ -19,8 +20,8 @@ const PLANT_UPDATE_INTERVAL = 4;
 /**
  * Moteur de simulation BioForge (100 % pur, sans aucune dépendance au DOM ou à React).
  *
- * Step 4 : intègre les génomes continus, cerveaux neuronaux, chaîne alimentaire complète
- * et détection automatique d'espèces.
+ * Step 5 : intègre le suivi temporel des populations/dérive génétique (`HistoryTracker`),
+ * l'inspection détaillée de la créature sélectionnée et le mode snapshot headless.
  */
 export class Simulation {
   private config: SimulationConfig;
@@ -29,8 +30,11 @@ export class Simulation {
   private seasonState: SeasonState;
   private plants: PlantSystem;
   private creatures: CreatureSystem;
+  private history = new HistoryTracker();
   private tickCount = 0;
   private heartbeatPhase = 0;
+  private selectedCreatureId: number | null = null;
+  private observatoryOpen = false;
 
   constructor(config: Partial<SimulationConfig> = {}) {
     this.config = resolveConfigDimensions(config, DEFAULT_SIMULATION_CONFIG);
@@ -45,6 +49,7 @@ export class Simulation {
     );
     this.creatures = new CreatureSystem(this.terrainData, this.config, this.rng);
     this.heartbeatPhase = this.rng.next() * Math.PI * 2;
+    this.recordHistoryPoint(true);
   }
 
   get tick(): number {
@@ -91,6 +96,37 @@ export class Simulation {
     return this.creatures.currentDietCounts;
   }
 
+  setSelectedCreature(creatureId: number | null): void {
+    this.selectedCreatureId = creatureId;
+  }
+
+  setObservatoryOpen(open: boolean): void {
+    this.observatoryOpen = open;
+  }
+
+  private recordHistoryPoint(force = false): void {
+    if (!force && this.tickCount % this.history.interval !== 0) return;
+
+    const avgs = this.creatures.getGeneticAverages();
+    const diets = this.creatures.currentDietCounts;
+    this.history.recordIfDue(
+      this.tickCount,
+      {
+        tick: this.tickCount,
+        plants: this.plants.count,
+        herbivores: diets.herbivores,
+        omnivores: diets.omnivores,
+        carnivores: diets.carnivores,
+        activeSpecies: this.creatures.activeSpecies,
+        avgSize: avgs.avgSize,
+        avgSpeed: avgs.avgSpeed,
+        avgVision: avgs.avgVision,
+        avgDiet: avgs.avgDiet,
+      },
+      force,
+    );
+  }
+
   /** Fait avancer la simulation d'un pas de temps fixe (1 tick). */
   step(): void {
     this.tickCount += 1;
@@ -109,6 +145,7 @@ export class Simulation {
       this.tickCount,
     );
 
+    this.recordHistoryPoint(false);
     this.heartbeatPhase = (this.heartbeatPhase + 0.04 + this.rng.next() * 0.005) % (Math.PI * 2);
   }
 
@@ -144,6 +181,7 @@ export class Simulation {
     this.rng = new SeededRng(this.config.seed);
     this.terrainData = generateTerrain(this.config);
     this.tickCount = 0;
+    this.selectedCreatureId = null;
     this.seasonState = getSeasonState(0, this.config.seasonIntensity);
     this.plants = new PlantSystem(
       this.terrainData,
@@ -152,11 +190,31 @@ export class Simulation {
       this.seasonState,
     );
     this.creatures = new CreatureSystem(this.terrainData, this.config, this.rng);
+    this.history.reset();
+    this.recordHistoryPoint(true);
     this.heartbeatPhase = this.rng.next() * Math.PI * 2;
   }
 
   /** Construit un snapshot léger prêt à être envoyé au thread principal. */
-  getSnapshot(running: boolean, speed: SimulationSpeed, ticksPerSecond: number): SimulationSnapshot {
+  getSnapshot(
+    running: boolean,
+    speed: SimulationSpeed,
+    ticksPerSecond: number,
+    headlessActive = false,
+    advanceRemainingTicks = 0,
+  ): SimulationSnapshot {
+    const selectedCreature =
+      this.selectedCreatureId !== null
+        ? this.creatures.getInspectedDetail(this.selectedCreatureId)
+        : null;
+
+    const observatoryData = this.observatoryOpen
+      ? {
+          history: this.history.getPoints(),
+          species: this.creatures.speciesRegistry.getSummaries(),
+        }
+      : null;
+
     return {
       tick: this.tickCount,
       config: { ...this.config },
@@ -168,15 +226,19 @@ export class Simulation {
       heartbeatPhase: this.heartbeatPhase,
       season: { ...this.seasonState },
       plantCount: this.plants.count,
-      plantBuffer: this.plants.packBuffer(),
+      plantBuffer: headlessActive ? new Float32Array(0) : this.plants.packBuffer(),
       creatureCount: this.creatures.count,
-      creatureBuffer: this.creatures.packCreatureBuffer(),
+      creatureBuffer: headlessActive ? new Float32Array(0) : this.creatures.packCreatureBuffer(),
       carcassCount: this.creatures.carcassCount,
-      carcassBuffer: this.creatures.packCarcassBuffer(),
+      carcassBuffer: headlessActive ? new Float32Array(0) : this.creatures.packCarcassBuffer(),
       activeSpeciesCount: this.creatures.activeSpecies,
       totalSpeciesCount: this.creatures.totalSpecies,
       maxGeneration: this.creatures.highestGeneration,
       dietCounts: { ...this.creatures.currentDietCounts },
+      headlessActive,
+      advanceRemainingTicks,
+      selectedCreature,
+      observatoryData,
     };
   }
 }

@@ -1,0 +1,303 @@
+import { Brain, Crosshair, X } from 'lucide-react';
+import {
+  BRAIN_HIDDEN,
+  BRAIN_INPUTS,
+  BRAIN_INPUT_LABELS,
+  BRAIN_OUTPUTS,
+  BRAIN_OUTPUT_LABELS,
+} from '../engine/brain';
+import { TICKS_PER_YEAR, type InspectedCreatureDetail } from '../shared/types';
+
+interface CreatureInspectorProps {
+  creature: InspectedCreatureDetail;
+  isDead: boolean;
+  followSelected: boolean;
+  onToggleFollow: () => void;
+  onClose: () => void;
+}
+
+function getDietBadge(diet: number): { label: string; className: string } {
+  if (diet < 0.35) {
+    return { label: 'Herbivore', className: 'bg-emerald-500/20 text-emerald-300 ring-emerald-500/40' };
+  }
+  if (diet <= 0.65) {
+    return { label: 'Omnivore', className: 'bg-amber-500/20 text-amber-300 ring-amber-500/40' };
+  }
+  return { label: 'Carnivore', className: 'bg-rose-500/20 text-rose-300 ring-rose-500/40' };
+}
+
+function activationColor(value: number): string {
+  const clamped = Math.max(-1, Math.min(1, value));
+  if (clamped >= 0) {
+    const intensity = Math.round(clamped * 100);
+    return `color-mix(in srgb, #34d399 ${intensity}%, #334155)`;
+  }
+  const intensity = Math.round(-clamped * 100);
+  return `color-mix(in srgb, #38bdf8 ${intensity}%, #334155)`;
+}
+
+function NeuralNetworkSvg({ creature }: { creature: InspectedCreatureDetail }) {
+  const width = 304;
+  const height = 246;
+  const xIn = 104;
+  const xHid = 186;
+  const xOut = 252;
+
+  const inPos = Array.from({ length: BRAIN_INPUTS }, (_, i) => ({
+    x: xIn,
+    y: 16 + i * 19.5,
+  }));
+  const hidPos = Array.from({ length: BRAIN_HIDDEN }, (_, h) => ({
+    x: xHid,
+    y: 26 + h * 27.5,
+  }));
+  const outPos = Array.from({ length: BRAIN_OUTPUTS }, (_, o) => ({
+    x: xOut,
+    y: 48 + o * 48,
+  }));
+
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="w-full overflow-visible">
+      {/* Connexions Entrées -> Cachée */}
+      {hidPos.map((hp, h) =>
+        inPos.map((ip, i) => {
+          const w = creature.wIH[h * BRAIN_INPUTS + i] ?? 0;
+          if (Math.abs(w) < 0.28) return null;
+          const srcAct = Math.abs(creature.inputs[i] ?? 0);
+          const alpha = Math.min(0.92, 0.1 + srcAct * 0.55 + Math.min(0.3, Math.abs(w) * 0.12));
+          return (
+            <line
+              key={`ih-${i}-${h}`}
+              x1={ip.x}
+              y1={ip.y}
+              x2={hp.x}
+              y2={hp.y}
+              stroke={w >= 0 ? '#34d399' : '#fb7185'}
+              strokeOpacity={alpha}
+              strokeWidth={0.6 + Math.min(1.6, Math.abs(w) * 0.5)}
+            />
+          );
+        }),
+      )}
+
+      {/* Connexions Cachée -> Sorties */}
+      {outPos.map((op, o) =>
+        hidPos.map((hp, h) => {
+          const w = creature.wHO[o * BRAIN_HIDDEN + h] ?? 0;
+          if (Math.abs(w) < 0.25) return null;
+          const srcAct = Math.abs(creature.hidden[h] ?? 0);
+          const alpha = Math.min(0.95, 0.14 + srcAct * 0.6 + Math.min(0.28, Math.abs(w) * 0.12));
+          return (
+            <line
+              key={`ho-${h}-${o}`}
+              x1={hp.x}
+              y1={hp.y}
+              x2={op.x}
+              y2={op.y}
+              stroke={w >= 0 ? '#34d399' : '#fb7185'}
+              strokeOpacity={alpha}
+              strokeWidth={0.7 + Math.min(1.8, Math.abs(w) * 0.55)}
+            />
+          );
+        }),
+      )}
+
+      {/* Nœuds d'entrée + labels */}
+      {inPos.map((p, i) => {
+        const val = creature.inputs[i] ?? 0;
+        return (
+          <g key={`in-${i}`}>
+            <text
+              x={p.x - 9}
+              y={p.y + 3}
+              textAnchor="end"
+              className="fill-slate-400 text-[8.5px]"
+            >
+              {BRAIN_INPUT_LABELS[i]}
+            </text>
+            <circle
+              cx={p.x}
+              cy={p.y}
+              r={4.5}
+              fill={activationColor(val)}
+              stroke="#0f172a"
+              strokeWidth={1.2}
+            >
+              <title>{`${BRAIN_INPUT_LABELS[i]} : ${val.toFixed(2)}`}</title>
+            </circle>
+          </g>
+        );
+      })}
+
+      {/* Nœuds cachés */}
+      {hidPos.map((p, h) => {
+        const val = creature.hidden[h] ?? 0;
+        return (
+          <circle
+            key={`hid-${h}`}
+            cx={p.x}
+            cy={p.y}
+            r={5.2}
+            fill={activationColor(val)}
+            stroke="#1e293b"
+            strokeWidth={1.2}
+          >
+            <title>{`Caché #${h + 1} : ${val.toFixed(2)}`}</title>
+          </circle>
+        );
+      })}
+
+      {/* Nœuds de sortie + labels + valeur */}
+      {outPos.map((p, o) => {
+        const val = creature.outputs[o] ?? 0;
+        return (
+          <g key={`out-${o}`}>
+            <circle
+              cx={p.x}
+              cy={p.y}
+              r={6}
+              fill={activationColor(val)}
+              stroke="#e2e8f0"
+              strokeOpacity={0.45}
+              strokeWidth={1.2}
+            >
+              <title>{`${BRAIN_OUTPUT_LABELS[o]} : ${val.toFixed(2)}`}</title>
+            </circle>
+            <text x={p.x + 10} y={p.y - 1} className="fill-slate-200 text-[9px] font-medium">
+              {BRAIN_OUTPUT_LABELS[o]}
+            </text>
+            <text x={p.x + 10} y={p.y + 9} className="fill-slate-400 font-mono text-[8px]">
+              {val >= 0 ? `+${val.toFixed(2)}` : val.toFixed(2)}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+export function CreatureInspector({
+  creature,
+  isDead,
+  followSelected,
+  onToggleFollow,
+  onClose,
+}: CreatureInspectorProps) {
+  const dietBadge = getDietBadge(creature.diet);
+  const energyPct = Math.round(Math.max(0, Math.min(1, creature.energy / creature.maxEnergy)) * 100);
+  const ageYears = (creature.age / TICKS_PER_YEAR).toFixed(2);
+
+  return (
+    <aside className="fixed right-5 top-16 z-20 flex max-h-[calc(100vh-140px)] w-84 flex-col overflow-y-auto rounded-2xl border border-slate-700/70 bg-slate-900/90 p-4 text-slate-200 shadow-2xl backdrop-blur-md">
+      {/* En-tête créature & espèce */}
+      <div className="mb-3 flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span
+              className="h-3 w-3 shrink-0 rounded-full ring-1 ring-white/40"
+              style={{ backgroundColor: `hsl(${Math.round(creature.speciesHue)}, 72%, 56%)` }}
+            />
+            <h2 className="truncate text-sm font-semibold italic text-white">
+              {creature.speciesName}
+            </h2>
+          </div>
+          <div className="mt-0.5 flex items-center gap-2 font-mono text-[11px] text-slate-400">
+            <span>#{creature.id}</span>
+            <span>·</span>
+            <span>Gén. {creature.generation}</span>
+            {isDead && (
+              <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-rose-300">
+                Décédée
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1">
+          {!isDead && (
+            <button
+              type="button"
+              onClick={onToggleFollow}
+              className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition ${
+                followSelected
+                  ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/50'
+                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+              }`}
+              title="Verrouiller la caméra sur cette créature"
+            >
+              <Crosshair className="h-3.5 w-3.5" />
+              <span>Suivre</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+            title="Fermer l'inspecteur"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Régime & Énergie */}
+      <div className="mb-3 space-y-2 rounded-xl border border-slate-800 bg-slate-950/55 p-2.5">
+        <div className="flex items-center justify-between text-xs">
+          <span className={`rounded-md px-2 py-0.5 text-[11px] font-medium ring-1 ${dietBadge.className}`}>
+            {dietBadge.label} ({Math.round(creature.diet * 100)}%)
+          </span>
+          <span className="font-mono text-[11px] text-slate-300">
+            Énergie {energyPct}%
+          </span>
+        </div>
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+          <div
+            className={`h-full transition-all ${
+              energyPct > 55 ? 'bg-emerald-400' : energyPct > 28 ? 'bg-amber-400' : 'bg-rose-400'
+            }`}
+            style={{ width: `${energyPct}%` }}
+          />
+        </div>
+      </div>
+
+      {/* Fiche biologique & génome */}
+      <div className="mb-3 grid grid-cols-2 gap-1.5 font-mono text-[11px]">
+        <div className="rounded-lg bg-slate-950/50 px-2.5 py-1.5">
+          <span className="block text-[10px] text-slate-500">ÂGE</span>
+          <span className="text-slate-200">{ageYears} ans</span>
+        </div>
+        <div className="rounded-lg bg-slate-950/50 px-2.5 py-1.5">
+          <span className="block text-[10px] text-slate-500">DESCENDANTS</span>
+          <span className="text-emerald-300">{creature.offspringCount}</span>
+        </div>
+        <div className="rounded-lg bg-slate-950/50 px-2.5 py-1.5">
+          <span className="block text-[10px] text-slate-500">TAILLE / VITESSE</span>
+          <span className="text-slate-200">
+            {creature.size.toFixed(1)} · {creature.maxSpeed.toFixed(2)}
+          </span>
+        </div>
+        <div className="rounded-lg bg-slate-950/50 px-2.5 py-1.5">
+          <span className="block text-[10px] text-slate-500">VISION / T° OPT.</span>
+          <span className="text-slate-200">
+            {Math.round(creature.visionRange)} · {creature.optimalTemp.toFixed(0)}°C
+          </span>
+        </div>
+      </div>
+
+      {/* Réseau de neurones en direct */}
+      <div className="border-t border-slate-800 pt-3">
+        <div className="mb-1.5 flex items-center justify-between">
+          <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-slate-400">
+            <Brain className="h-3.5 w-3.5 text-emerald-400" />
+            <span>Cerveau (12 → 8 → 4)</span>
+          </div>
+          <span className="text-[10px] text-slate-500">+ vert · − rose</span>
+        </div>
+
+        <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-2">
+          <NeuralNetworkSvg creature={creature} />
+        </div>
+      </div>
+    </aside>
+  );
+}

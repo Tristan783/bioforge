@@ -1,5 +1,6 @@
 import {
   Crosshair,
+  FastForward,
   Leaf,
   Pause,
   Play,
@@ -8,17 +9,19 @@ import {
   Sprout,
   StepForward,
   Sun,
+  Zap,
 } from 'lucide-react';
 import { SEASON_METADATA } from '../engine/seasons';
 import type { SeasonId, SimulationSnapshot, SimulationSpeed } from '../shared/types';
 
-const SPEEDS: SimulationSpeed[] = [1, 2, 5, 15, 50];
+const SPEEDS: SimulationSpeed[] = [1, 2, 5, 15, 50, 'turbo'];
 
 interface HudBarProps {
   snapshot: SimulationSnapshot | null;
   zoom: number;
   onTogglePlay: () => void;
   onStep: () => void;
+  onAdvanceYear: () => void;
   onSpeedChange: (speed: SimulationSpeed) => void;
   onReset: () => void;
   onRecenter: () => void;
@@ -42,12 +45,14 @@ export function HudBar({
   zoom,
   onTogglePlay,
   onStep,
+  onAdvanceYear,
   onSpeedChange,
   onReset,
   onRecenter,
 }: HudBarProps) {
   const running = snapshot?.running ?? false;
   const speed = snapshot?.speed ?? 1;
+  const headless = snapshot?.headlessActive ?? false;
   const tick = snapshot?.tick ?? 0;
   const tps = snapshot?.ticksPerSecond ?? 0;
   const season = snapshot?.season;
@@ -67,10 +72,10 @@ export function HudBar({
             type="button"
             onClick={onTogglePlay}
             className="flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-1.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 active:scale-95"
-            title={running ? 'Mettre en pause' : 'Lancer la simulation'}
+            title={running || headless ? 'Mettre en pause' : 'Lancer la simulation'}
           >
-            {running ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-            <span>{running ? 'Pause' : 'Play'}</span>
+            {running || headless ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+            <span>{running || headless ? 'Pause' : 'Play'}</span>
           </button>
 
           <button
@@ -81,6 +86,16 @@ export function HudBar({
           >
             <StepForward className="h-4 w-4" />
             <span>+1</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onAdvanceYear}
+            className="flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-800/80 px-2.5 py-1.5 text-xs font-medium text-sky-300 transition hover:bg-slate-700 hover:text-sky-200"
+            title="Calculer 1 année complète (7 200 ticks) en mode accéléré"
+          >
+            <FastForward className="h-3.5 w-3.5" />
+            <span>+1 An</span>
           </button>
 
           <button
@@ -97,20 +112,40 @@ export function HudBar({
 
         {/* Sélecteur de vitesse */}
         <div className="flex items-center gap-1 rounded-xl bg-slate-950/70 p-1">
-          {SPEEDS.map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => onSpeedChange(s)}
-              className={`rounded-lg px-2 py-1 text-xs font-medium transition ${
-                speed === s
-                  ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/50'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              ×{s}
-            </button>
-          ))}
+          {SPEEDS.map((s) => {
+            const isTurbo = s === 'turbo';
+            const active = speed === s;
+            return (
+              <button
+                key={String(s)}
+                type="button"
+                onClick={() => onSpeedChange(s)}
+                className={`flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition ${
+                  active
+                    ? isTurbo
+                      ? 'bg-amber-500/25 text-amber-300 ring-1 ring-amber-500/50'
+                      : 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/50'
+                    : isTurbo
+                      ? 'text-amber-400/80 hover:text-amber-300'
+                      : 'text-slate-400 hover:text-slate-200'
+                }`}
+                title={
+                  isTurbo
+                    ? 'Mode Turbo sans rendu carte (calcul CPU maximal)'
+                    : `Vitesse ×${s}`
+                }
+              >
+                {isTurbo ? (
+                  <>
+                    <Zap className="h-3 w-3" />
+                    <span>Turbo</span>
+                  </>
+                ) : (
+                  `×${s}`
+                )}
+              </button>
+            );
+          })}
         </div>
 
         <div className="h-6 w-px bg-slate-700/80" />

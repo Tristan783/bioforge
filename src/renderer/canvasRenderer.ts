@@ -4,6 +4,7 @@ import {
   PLANT_STRIDE,
   type BiomeId,
   type HoveredCellInfo,
+  type ObservationOverlays,
   type SimulationSnapshot,
   type TerrainData,
   type TerrainViewMode,
@@ -14,13 +15,18 @@ import { buildTerrainCacheCanvas } from './terrainLayer';
 export interface RendererCallbacks {
   onZoomChange?: (zoom: number) => void;
   onHoverCell?: (cell: HoveredCellInfo | null) => void;
+  onSelectCreature?: (creatureId: number | null) => void;
+  onBreakFollow?: () => void;
 }
 
 const SEASON_CACHE_BUCKETS = 48;
+const MAX_TRAIL_POINTS = 14;
+const TRAIL_SAMPLE_TICKS = 6;
 
 /**
  * Moteur de rendu Canvas 2D natif (indépendant de React).
- * Step 2 : terrain saisonnier mis en cache (pixels nets) + plantes individuelles organiques.
+ * Step 5 : sélection au clic, suivi caméra automatique, cônes de vision,
+ * traces de déplacement, jauges d'énergie et gel propre pendant le mode Turbo.
  */
 export class CanvasRenderer {
   private canvas: HTMLCanvasElement;
@@ -29,11 +35,24 @@ export class CanvasRenderer {
   private callbacks: RendererCallbacks;
 
   private snapshot: SimulationSnapshot | null = null;
+  private renderSnapshot: SimulationSnapshot | null = null;
   private terrain: TerrainData | null = null;
   private terrainCache: HTMLCanvasElement | null = null;
   private viewMode: TerrainViewMode = 'biome';
   private lastSeasonBucket = -1;
   private lastSeasonIntensity = -1;
+
+  private selectedCreatureId: number | null = null;
+  private followSelected = false;
+  private overlays: ObservationOverlays = {
+    vision: 'selected',
+    trails: false,
+    energyBars: false,
+  };
+
+  // Historique court des positions par ID de créature pour le calque Traces
+  private trails = new Map<number, { hue: number; pts: number[] }>();
+  private lastTrailTick = -1;
 
   private rafId: number | null = null;
   private resizeObserver: ResizeObserver | null = null;
@@ -42,8 +61,11 @@ export class CanvasRenderer {
   private lastWorldW = 0;
   private lastWorldH = 0;
 
-  // État du glisser-déposer (pan)
+  // État du glisser-déposer (pan) vs clic simple
   private isDragging = false;
+  private pointerMoved = false;
+  private downClientX = 0;
+  private downClientY = 0;
   private lastPointerX = 0;
   private lastPointerY = 0;
   private lastClientX: number | null = null;
@@ -64,6 +86,19 @@ export class CanvasRenderer {
     this.attachEvents();
   }
 
+  setOverlays(overlays: ObservationOverlays): void {
+    this.overlays = overlays;
+    if (!overlays.trails) {
+      this.trails.clear();
+      this.lastTrailTick = -1;
+    }
+  }
+
+  setSelection(creatureId: number | null, follow: boolean): void {
+    this.selectedCreatureId = creatureId;
+    this.followSelected = follow;
+  }
+
   setSnapshot(snapshot: SimulationSnapshot): void {
     this.snapshot = snapshot;
 
@@ -77,30 +112,85 @@ export class CanvasRenderer {
       this.recenter();
     }
 
-    // Rafraîchit le cache visuel du terrain par paliers discrets de la saison (~48/an)
-    if (this.terrain && (this.viewMode === 'biome' || this.viewMode === 'temperature')) {
-      const bucket = Math.floor(snapshot.season.yearProgress * SEASON_CACHE_BUCKETS);
-      const intensity = snapshot.config.seasonIntensity;
-      if (bucket !== this.lastSeasonBucket || intensity !== this.lastSeasonIntensity) {
-        this.lastSeasonBucket = bucket;
-        this.lastSeasonIntensity = intensity;
-        this.terrainCache = buildTerrainCacheCanvas(
-          this.terrain,
-          this.viewMode,
-          snapshot.season,
-          intensity,
-        );
+    // Pendant le mode Turbo / +1 An, on conserve le dernier snapshot complet pour garder l'image nette
+    if (!snapshot.headlessActive) {
+      this.renderSnapshot = snapshot;
+
+      if (this.overlays.trails) {
+        this.recordTrails(snapshot);
+      }
+
+      if (this.terrain && (this.viewMode === 'biome' || this.viewMode === 'temperature')) {
+        const bucket = Math.floor(snapshot.season.yearProgress * SEASON_CACHE_BUCKETS);
+        const intensity = snapshot.config.seasonIntensity;
+        if (bucket !== this.lastSeasonBucket || intensity !== this.lastSeasonIntensity) {
+          this.lastSeasonBucket = bucket;
+          this.lastSeasonIntensity = intensity;
+          this.terrainCache = buildTerrainCacheCanvas(
+            this.terrain,
+            this.viewMode,
+            snapshot.season,
+            intensity,
+          );
+        }
       }
     }
 
-    // Met à jour la température affichée sous le curseur si la souris est sur la carte
     if (!this.isDragging && this.lastClientX !== null && this.lastClientY !== null) {
       this.emitHoverAt(this.lastClientX, this.lastClientY);
     }
   }
 
+  private recordTrails(snapshot: SimulationSnapshot): void {
+    if (snapshot.tick < this.lastTrailTick) {
+      this.trails.clear();
+      this.lastTrailTick = -1;
+    }
+    if (this.lastTrailTick >= 0 && snapshot.tick - this.lastTrailTick < TRAIL_SAMPLE_TICKS) {
+      return;
+    }
+    this.lastTrailTick = snapshot.tick;
+
+    const buf = snapshot.creatureBuffer;
+    const count = snapshot.creatureCount;
+    for (let i = 0; i < count; i += 1) {
+      const base = i * CREATURE_STRIDE;
+      const x = buf[base];
+      const y = buf[base + 1];
+      const hue = Math.round(buf[base + 5]);
+      const id = buf[base + 8];
+
+      let entry = this.trails.get(id);
+      if (!entry) {
+        entry = { hue, pts: [x, y] };
+        this.trails.set(id, entry);
+      } else {
+        entry.hue = hue;
+        entry.pts.push(x, y);
+        if (entry.pts.length > MAX_TRAIL_POINTS * 2) {
+          entry.pts.splice(0, 2);
+        }
+      }
+    }
+
+    // Nettoyage périodique des créatures disparues
+    if (this.trails.size > count + 50) {
+      const aliveIds = new Set<number>();
+      for (let i = 0; i < count; i += 1) {
+        aliveIds.add(buf[i * CREATURE_STRIDE + 8]);
+      }
+      for (const id of this.trails.keys()) {
+        if (!aliveIds.has(id)) {
+          this.trails.delete(id);
+        }
+      }
+    }
+  }
+
   setTerrain(terrain: TerrainData): void {
     this.terrain = terrain;
+    this.trails.clear();
+    this.lastTrailTick = -1;
     this.rebuildTerrainCache();
 
     const worldW = terrain.cols * terrain.cellSize;
@@ -182,12 +272,31 @@ export class CanvasRenderer {
 
     if (worldWidth <= 0 || worldHeight <= 0) return;
 
+    const snap = this.renderSnapshot;
+
+    // Suivi caméra automatique sur la créature sélectionnée
+    let selectedPos: { x: number; y: number; size: number } | null = null;
+    if (snap && this.selectedCreatureId !== null) {
+      const buf = snap.creatureBuffer;
+      for (let i = 0; i < snap.creatureCount; i += 1) {
+        const base = i * CREATURE_STRIDE;
+        if (buf[base + 8] === this.selectedCreatureId) {
+          selectedPos = { x: buf[base], y: buf[base + 1], size: buf[base + 3] };
+          break;
+        }
+      }
+      if (selectedPos && this.followSelected && !this.isDragging) {
+        this.camera.x += (selectedPos.x - this.camera.x) * 0.25;
+        this.camera.y += (selectedPos.y - this.camera.y) * 0.25;
+      }
+    }
+
     ctx.save();
     ctx.translate(w / 2, h / 2);
     ctx.scale(this.camera.zoom, this.camera.zoom);
     ctx.translate(-this.camera.x, -this.camera.y);
 
-    // 1. Dessin de la carte pré-rendue en pixels nets
+    // 1. Carte pré-rendue en pixels nets
     if (this.terrainCache) {
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(this.terrainCache, 0, 0, worldWidth, worldHeight);
@@ -196,16 +305,28 @@ export class CanvasRenderer {
       ctx.fillRect(0, 0, worldWidth, worldHeight);
     }
 
-    // 2. Dessin des plantes, carcasses et créatures (en vue Biomes pour garder les calques météo lisibles)
-    if (this.viewMode === 'biome' && this.snapshot) {
-      if (this.snapshot.plantCount > 0) {
-        this.drawPlants(ctx, this.snapshot);
+    // 2. Plantes, carcasses, calques et créatures (vue Biomes)
+    if (this.viewMode === 'biome' && snap) {
+      if (snap.plantCount > 0) {
+        this.drawPlants(ctx, snap);
       }
-      if (this.snapshot.carcassCount > 0) {
-        this.drawCarcasses(ctx, this.snapshot);
+      if (snap.carcassCount > 0) {
+        this.drawCarcasses(ctx, snap);
       }
-      if (this.snapshot.creatureCount > 0) {
-        this.drawCreatures(ctx, this.snapshot);
+      if (this.overlays.trails && this.trails.size > 0) {
+        this.drawTrails(ctx);
+      }
+      if (this.overlays.vision !== 'off' && snap.creatureCount > 0) {
+        this.drawVisionCones(ctx, snap);
+      }
+      if (snap.creatureCount > 0) {
+        this.drawCreatures(ctx, snap);
+      }
+      if (this.overlays.energyBars && snap.creatureCount > 0) {
+        this.drawEnergyBars(ctx, snap);
+      }
+      if (selectedPos) {
+        this.drawSelectionHalo(ctx, selectedPos.x, selectedPos.y, selectedPos.size);
       }
     }
 
@@ -222,7 +343,6 @@ export class CanvasRenderer {
     const count = snapshot.plantCount;
     const isAutumn = snapshot.season.season === 'autumn';
 
-    // Couleurs par type de plante [0 = plaine, 1 = forêt, 2 = aride]
     const fillColors = isAutumn
       ? ['#9eb84c', '#c98838', '#869952']
       : ['#5cd16b', '#229954', '#7ea858'];
@@ -237,19 +357,16 @@ export class CanvasRenderer {
 
       const radius = 1.35 + energy * 2.1;
 
-      // Petite ombre portée discrète au sol
       ctx.fillStyle = 'rgba(10, 20, 14, 0.28)';
       ctx.beginPath();
       ctx.arc(x + 0.7, y + 0.8, radius, 0, Math.PI * 2);
       ctx.fill();
 
-      // Corps de la plante
       ctx.fillStyle = fillColors[kind] ?? fillColors[0];
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, Math.PI * 2);
       ctx.fill();
 
-      // Petite pousse / baie lumineuse au centre quand la plante est bien mûre
       if (energy > 0.72) {
         ctx.fillStyle = coreColor;
         ctx.beginPath();
@@ -284,6 +401,61 @@ export class CanvasRenderer {
     }
   }
 
+  private drawTrails(ctx: CanvasRenderingContext2D): void {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(0.8, 1.4 / Math.sqrt(this.camera.zoom));
+
+    for (const entry of this.trails.values()) {
+      const pts = entry.pts;
+      if (pts.length < 4) continue;
+      ctx.strokeStyle = `hsla(${entry.hue}, 75%, 62%, 0.34)`;
+      ctx.beginPath();
+      ctx.moveTo(pts[0], pts[1]);
+      for (let i = 2; i < pts.length; i += 2) {
+        ctx.lineTo(pts[i], pts[i + 1]);
+      }
+      ctx.stroke();
+    }
+  }
+
+  private drawVisionCones(ctx: CanvasRenderingContext2D, snapshot: SimulationSnapshot): void {
+    const buf = snapshot.creatureBuffer;
+    const count = snapshot.creatureCount;
+    const onlySelected = this.overlays.vision === 'selected';
+
+    for (let i = 0; i < count; i += 1) {
+      const base = i * CREATURE_STRIDE;
+      const id = buf[base + 8];
+      const isSelected = id === this.selectedCreatureId;
+      if (onlySelected && !isSelected) continue;
+
+      const x = buf[base];
+      const y = buf[base + 1];
+      const angle = buf[base + 2];
+      const hue = Math.round(buf[base + 5]);
+      const visionRange = buf[base + 9];
+      const visionFov = buf[base + 10];
+      const halfFov = visionFov * 0.5;
+
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.arc(x, y, visionRange, angle - halfFov, angle + halfFov);
+      ctx.closePath();
+
+      ctx.fillStyle = isSelected
+        ? `hsla(${hue}, 82%, 66%, 0.16)`
+        : `hsla(${hue}, 72%, 62%, 0.055)`;
+      ctx.fill();
+
+      ctx.strokeStyle = isSelected
+        ? `hsla(${hue}, 86%, 72%, 0.45)`
+        : `hsla(${hue}, 72%, 65%, 0.14)`;
+      ctx.lineWidth = (isSelected ? 1.2 : 0.7) / this.camera.zoom;
+      ctx.stroke();
+    }
+  }
+
   private drawCreatures(ctx: CanvasRenderingContext2D, snapshot: SimulationSnapshot): void {
     const buf = snapshot.creatureBuffer;
     const count = snapshot.creatureCount;
@@ -294,15 +466,14 @@ export class CanvasRenderer {
       const y = buf[base + 1];
       const angle = buf[base + 2];
       const size = buf[base + 3];
-      const energy = buf[base + 4];
+      const energyRatio = buf[base + 4];
       const hue = Math.round(buf[base + 5]);
       const swimPhase = buf[base + 6];
       const diet = buf[base + 7];
 
       const wag = Math.sin(swimPhase) * size * 0.42;
-      // Les carnivores (diet élevé) sont légèrement plus élancés que les herbivores
       const dietSlim = 1 - diet * 0.2;
-      const widthScale = (0.62 + Math.min(0.24, energy * 0.14)) * dietSlim;
+      const widthScale = (0.62 + Math.min(0.24, energyRatio * 0.22)) * dietSlim;
       const rx = size * (1.12 + diet * 0.14);
       const ry = size * widthScale;
 
@@ -316,7 +487,7 @@ export class CanvasRenderer {
       ctx.ellipse(0.6, 1.1, rx, ry, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Mandibules / crocs à l'avant pour les omnivores et carnivores (diet >= 0.38)
+      // Mandibules / crocs à l'avant pour les omnivores et carnivores
       if (diet >= 0.38) {
         const mandibleScale = (diet - 0.35) / 0.65;
         const mLen = size * (0.32 + mandibleScale * 0.48);
@@ -326,7 +497,6 @@ export class CanvasRenderer {
         ctx.strokeStyle = '#0f172a';
         ctx.lineWidth = 0.65;
 
-        // Mandibule gauche
         ctx.beginPath();
         ctx.moveTo(rx * 0.78, -mSpread * 0.7);
         ctx.lineTo(rx + mLen, -mSpread * 0.22);
@@ -335,7 +505,6 @@ export class CanvasRenderer {
         ctx.fill();
         ctx.stroke();
 
-        // Mandibule droite
         ctx.beginPath();
         ctx.moveTo(rx * 0.78, mSpread * 0.7);
         ctx.lineTo(rx + mLen, mSpread * 0.22);
@@ -388,6 +557,84 @@ export class CanvasRenderer {
     }
   }
 
+  private drawEnergyBars(ctx: CanvasRenderingContext2D, snapshot: SimulationSnapshot): void {
+    const buf = snapshot.creatureBuffer;
+    const count = snapshot.creatureCount;
+
+    for (let i = 0; i < count; i += 1) {
+      const base = i * CREATURE_STRIDE;
+      const x = buf[base];
+      const y = buf[base + 1];
+      const size = buf[base + 3];
+      const ratio = buf[base + 4];
+
+      const barW = size * 2.4;
+      const barH = 1.9;
+      const bx = x - barW / 2;
+      const by = y - size * 1.55 - 2;
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+      ctx.fillRect(bx - 0.4, by - 0.4, barW + 0.8, barH + 0.8);
+
+      ctx.fillStyle = ratio > 0.55 ? '#34d399' : ratio > 0.28 ? '#fbbf24' : '#fb7185';
+      ctx.fillRect(bx, by, barW * ratio, barH);
+    }
+  }
+
+  private drawSelectionHalo(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    size: number,
+  ): void {
+    const pulse = (Math.sin(performance.now() * 0.007) + 1) * 0.5;
+    const r = size * 1.85 + pulse * 2.5;
+
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.9)';
+    ctx.lineWidth = 1.6 / this.camera.zoom;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(x, y, r + 3 / this.camera.zoom, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(52, 211, 153, 0.55)';
+    ctx.lineWidth = 1.1 / this.camera.zoom;
+    ctx.stroke();
+  }
+
+  private pickCreatureAt(clientX: number, clientY: number): number | null {
+    const snap = this.renderSnapshot;
+    if (!snap || snap.creatureCount === 0) return null;
+
+    const rect = this.canvas.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    const world = this.camera.screenToWorld(sx, sy, this.viewportWidth, this.viewportHeight);
+
+    const buf = snap.creatureBuffer;
+    let bestId: number | null = null;
+    let bestDistSq = Infinity;
+
+    for (let i = 0; i < snap.creatureCount; i += 1) {
+      const base = i * CREATURE_STRIDE;
+      const cx = buf[base];
+      const cy = buf[base + 1];
+      const size = buf[base + 3];
+      const hitRadius = Math.max(10, size * 2.2 + 6 / this.camera.zoom);
+
+      const dx = cx - world.x;
+      const dy = cy - world.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 <= hitRadius * hitRadius && d2 < bestDistSq) {
+        bestDistSq = d2;
+        bestId = buf[base + 8];
+      }
+    }
+
+    return bestId;
+  }
+
   private emitHoverAt(clientX: number, clientY: number): void {
     if (!this.terrain || !this.callbacks.onHoverCell) return;
 
@@ -438,6 +685,9 @@ export class CanvasRenderer {
   private handlePointerDown = (event: PointerEvent): void => {
     if (event.button !== 0) return;
     this.isDragging = true;
+    this.pointerMoved = false;
+    this.downClientX = event.clientX;
+    this.downClientY = event.clientY;
     this.lastPointerX = event.clientX;
     this.lastPointerY = event.clientY;
     this.canvas.setPointerCapture(event.pointerId);
@@ -449,6 +699,17 @@ export class CanvasRenderer {
     this.lastClientY = event.clientY;
 
     if (this.isDragging) {
+      const totalMoved = Math.hypot(
+        event.clientX - this.downClientX,
+        event.clientY - this.downClientY,
+      );
+      if (totalMoved > 5) {
+        this.pointerMoved = true;
+        if (this.followSelected) {
+          this.followSelected = false;
+          this.callbacks.onBreakFollow?.();
+        }
+      }
       const dx = event.clientX - this.lastPointerX;
       const dy = event.clientY - this.lastPointerY;
       this.lastPointerX = event.clientX;
@@ -474,6 +735,12 @@ export class CanvasRenderer {
       this.canvas.releasePointerCapture(event.pointerId);
     }
     this.canvas.style.cursor = 'grab';
+
+    if (!this.pointerMoved && this.viewMode === 'biome') {
+      const picked = this.pickCreatureAt(event.clientX, event.clientY);
+      this.callbacks.onSelectCreature?.(picked);
+    }
+
     this.emitHoverAt(event.clientX, event.clientY);
   };
 

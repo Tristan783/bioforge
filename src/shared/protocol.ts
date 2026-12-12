@@ -13,7 +13,10 @@ export type MainToWorkerMessage =
   | { type: 'PAUSE' }
   | { type: 'STEP'; count?: number }
   | { type: 'SET_SPEED'; speed: SimulationSpeed }
-  | { type: 'RESET'; config?: Partial<SimulationConfig> };
+  | { type: 'RESET'; config?: Partial<SimulationConfig> }
+  | { type: 'SELECT_CREATURE'; creatureId: number | null }
+  | { type: 'ADVANCE_TICKS'; count: number }
+  | { type: 'SET_OBSERVATORY_OPEN'; open: boolean };
 
 /** Messages envoyés par le Web Worker vers le thread principal (UI + Rendu) */
 export type WorkerToMainMessage =

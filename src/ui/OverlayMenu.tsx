@@ -1,0 +1,93 @@
+import { BarChart3, BatteryCharging, Eye, Route } from 'lucide-react';
+import type { ObservationOverlays, VisionOverlayMode } from '../shared/types';
+
+interface OverlayMenuProps {
+  overlays: ObservationOverlays;
+  observatoryOpen: boolean;
+  onChangeOverlays: (next: ObservationOverlays) => void;
+  onToggleObservatory: () => void;
+}
+
+const VISION_ORDER: VisionOverlayMode[] = ['off', 'selected', 'all'];
+const VISION_LABEL: Record<VisionOverlayMode, string> = {
+  off: 'Vision : Off',
+  selected: 'Vision : Sélection',
+  all: 'Vision : Toutes',
+};
+
+export function OverlayMenu({
+  overlays,
+  observatoryOpen,
+  onChangeOverlays,
+  onToggleObservatory,
+}: OverlayMenuProps) {
+  const cycleVision = () => {
+    const idx = VISION_ORDER.indexOf(overlays.vision);
+    const next = VISION_ORDER[(idx + 1) % VISION_ORDER.length];
+    onChangeOverlays({ ...overlays, vision: next });
+  };
+
+  return (
+    <div className="pointer-events-none fixed inset-x-0 top-4 z-20 flex justify-center px-4">
+      <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-2xl border border-slate-700/70 bg-slate-900/85 px-2.5 py-1.5 shadow-xl backdrop-blur-md">
+        <button
+          type="button"
+          onClick={onToggleObservatory}
+          className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+            observatoryOpen
+              ? 'bg-emerald-500 text-slate-950'
+              : 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/40 hover:bg-emerald-500/25'
+          }`}
+          title="Ouvrir le tableau de bord scientifique (courbes & arbre des espèces)"
+        >
+          <BarChart3 className="h-3.5 w-3.5" />
+          <span>Observatoire</span>
+        </button>
+
+        <div className="h-5 w-px bg-slate-700/80" />
+
+        <button
+          type="button"
+          onClick={cycleVision}
+          className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium transition ${
+            overlays.vision !== 'off'
+              ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
+              : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+          }`}
+          title="Basculer le calque des cônes de vision"
+        >
+          <Eye className="h-3.5 w-3.5" />
+          <span>{VISION_LABEL[overlays.vision]}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onChangeOverlays({ ...overlays, trails: !overlays.trails })}
+          className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium transition ${
+            overlays.trails
+              ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
+              : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+          }`}
+          title="Afficher les traces de déplacement"
+        >
+          <Route className="h-3.5 w-3.5" />
+          <span>Traces</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onChangeOverlays({ ...overlays, energyBars: !overlays.energyBars })}
+          className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium transition ${
+            overlays.energyBars
+              ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+              : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+          }`}
+          title="Afficher les jauges d'énergie au-dessus des créatures"
+        >
+          <BatteryCharging className="h-3.5 w-3.5" />
+          <span>Énergie</span>
+        </button>
+      </div>
+    </div>
+  );
+}
