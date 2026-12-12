@@ -54,4 +54,16 @@ export class HistoryTracker {
   getPoints(): HistoryPoint[] {
     return this.points.slice();
   }
+
+  serialize(): { sampleInterval: number; points: HistoryPoint[] } {
+    return {
+      sampleInterval: this.sampleInterval,
+      points: this.points.map((p) => ({ ...p })),
+    };
+  }
+
+  restore(data: { sampleInterval: number; points: HistoryPoint[] }): void {
+    this.sampleInterval = Math.max(1, data.sampleInterval);
+    this.points = data.points.map((p) => ({ ...p }));
+  }
 }

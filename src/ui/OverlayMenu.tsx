@@ -1,11 +1,14 @@
-import { BarChart3, BatteryCharging, Eye, Route } from 'lucide-react';
+import { BarChart3, BatteryCharging, Eye, FolderArchive, Route } from 'lucide-react';
 import type { ObservationOverlays, VisionOverlayMode } from '../shared/types';
 
 interface OverlayMenuProps {
   overlays: ObservationOverlays;
   observatoryOpen: boolean;
+  worldsOpen: boolean;
+  hasAutosave: boolean;
   onChangeOverlays: (next: ObservationOverlays) => void;
   onToggleObservatory: () => void;
+  onToggleWorlds: () => void;
 }
 
 const VISION_ORDER: VisionOverlayMode[] = ['off', 'selected', 'all'];
@@ -18,8 +21,11 @@ const VISION_LABEL: Record<VisionOverlayMode, string> = {
 export function OverlayMenu({
   overlays,
   observatoryOpen,
+  worldsOpen,
+  hasAutosave,
   onChangeOverlays,
   onToggleObservatory,
+  onToggleWorlds,
 }: OverlayMenuProps) {
   const cycleVision = () => {
     const idx = VISION_ORDER.indexOf(overlays.vision);
@@ -42,6 +48,26 @@ export function OverlayMenu({
         >
           <BarChart3 className="h-3.5 w-3.5" />
           <span>Observatoire</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onToggleWorlds}
+          className={`relative flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+            worldsOpen
+              ? 'bg-sky-400 text-slate-950'
+              : 'bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/40 hover:bg-sky-500/25'
+          }`}
+          title="Sauvegarder, charger, exporter (.bioforge.json) ou partager un monde"
+        >
+          <FolderArchive className="h-3.5 w-3.5" />
+          <span>Mondes</span>
+          {hasAutosave && !worldsOpen && (
+            <span
+              className="h-1.5 w-1.5 rounded-full bg-emerald-400"
+              title="Sauvegarde automatique active"
+            />
+          )}
         </button>
 
         <div className="h-5 w-px bg-slate-700/80" />

@@ -1,8 +1,10 @@
 import {
   DEFAULT_SIMULATION_CONFIG,
+  SAVE_FORMAT_VERSION,
   resolveConfigDimensions,
   type DietCounts,
   type SeasonState,
+  type SerializedWorldState,
   type SimulationConfig,
   type SimulationSnapshot,
   type SimulationSpeed,
@@ -240,5 +242,54 @@ export class Simulation {
       selectedCreature,
       observatoryData,
     };
+  }
+
+  /** Sérialise l'intégralité de la simulation pour sauvegarde locale ou export JSON. */
+  serialize(name?: string): SerializedWorldState {
+    const creaturesData = this.creatures.serialize();
+    return {
+      format: 'bioforge-world',
+      formatVersion: SAVE_FORMAT_VERSION,
+      savedAt: new Date().toISOString(),
+      ...(name ? { name } : {}),
+      config: { ...this.config },
+      tick: this.tickCount,
+      rngState: this.rng.getState(),
+      heartbeatPhase: this.heartbeatPhase,
+      plants: this.plants.serialize(),
+      creatures: {
+        nextId: creaturesData.nextId,
+        items: creaturesData.items,
+        carcasses: creaturesData.carcasses,
+      },
+      species: creaturesData.species,
+      history: this.history.serialize(),
+    };
+  }
+
+  /** Restaure l'état complet d'une simulation sérialisée de façon 100 % déterministe. */
+  loadState(state: SerializedWorldState): void {
+    this.config = resolveConfigDimensions(state.config, DEFAULT_SIMULATION_CONFIG);
+    this.rng = new SeededRng(this.config.seed);
+    this.rng.setState(state.rngState);
+    this.terrainData = generateTerrain(this.config);
+    this.tickCount = state.tick;
+    this.heartbeatPhase = state.heartbeatPhase;
+    this.selectedCreatureId = null;
+    this.seasonState = getSeasonState(this.tickCount, this.config.seasonIntensity);
+
+    this.plants.restore(state.plants, this.terrainData, this.config.mapSize);
+    this.creatures.restore(
+      this.terrainData,
+      this.config,
+      {
+        nextId: state.creatures.nextId,
+        items: state.creatures.items,
+        carcasses: state.creatures.carcasses,
+        species: state.species,
+      },
+      this.tickCount,
+    );
+    this.history.restore(state.history);
   }
 }

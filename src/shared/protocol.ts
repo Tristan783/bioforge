@@ -1,4 +1,5 @@
 import type {
+  SerializedWorldState,
   SimulationConfig,
   SimulationSnapshot,
   SimulationSpeed,
@@ -16,11 +17,15 @@ export type MainToWorkerMessage =
   | { type: 'RESET'; config?: Partial<SimulationConfig> }
   | { type: 'SELECT_CREATURE'; creatureId: number | null }
   | { type: 'ADVANCE_TICKS'; count: number }
-  | { type: 'SET_OBSERVATORY_OPEN'; open: boolean };
+  | { type: 'SET_OBSERVATORY_OPEN'; open: boolean }
+  | { type: 'REQUEST_SERIALIZE'; requestId: string }
+  | { type: 'LOAD_STATE'; state: SerializedWorldState };
 
 /** Messages envoyés par le Web Worker vers le thread principal (UI + Rendu) */
 export type WorkerToMainMessage =
   | { type: 'READY' }
   | { type: 'TERRAIN'; terrain: TerrainData }
   | { type: 'SNAPSHOT'; snapshot: SimulationSnapshot }
+  | { type: 'SERIALIZED_STATE'; requestId: string; state: SerializedWorldState }
+  | { type: 'STATE_LOADED'; tick: number; seed: string }
   | { type: 'ERROR'; message: string };

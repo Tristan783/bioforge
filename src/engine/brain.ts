@@ -1,3 +1,4 @@
+import type { SerializedBrain } from '../shared/types';
 import type { SeededRng } from './rng';
 
 export const BRAIN_INPUTS = 12;
@@ -251,4 +252,31 @@ export function brainDistance(a: NeuralBrain, b: NeuralBrain): number {
   }
 
   return diffSum / (totalWeights * 1.2);
+}
+
+export function serializeBrain(brain: NeuralBrain): SerializedBrain {
+  return {
+    wIH: Array.from(brain.wIH),
+    bH: Array.from(brain.bH),
+    wHO: Array.from(brain.wHO),
+    bO: Array.from(brain.bO),
+  };
+}
+
+function copyIntoFloat32(src: readonly number[], expectedLength: number): Float32Array {
+  const out = new Float32Array(expectedLength);
+  const len = Math.min(src.length, expectedLength);
+  for (let i = 0; i < len; i += 1) {
+    out[i] = Number.isFinite(src[i]) ? src[i] : 0;
+  }
+  return out;
+}
+
+export function deserializeBrain(raw: SerializedBrain): NeuralBrain {
+  return {
+    wIH: copyIntoFloat32(raw.wIH, BRAIN_INPUTS * BRAIN_HIDDEN),
+    bH: copyIntoFloat32(raw.bH, BRAIN_HIDDEN),
+    wHO: copyIntoFloat32(raw.wHO, BRAIN_HIDDEN * BRAIN_OUTPUTS),
+    bO: copyIntoFloat32(raw.bO, BRAIN_OUTPUTS),
+  };
 }

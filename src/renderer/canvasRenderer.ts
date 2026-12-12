@@ -116,6 +116,11 @@ export class CanvasRenderer {
     if (!snapshot.headlessActive) {
       this.renderSnapshot = snapshot;
 
+      if (snapshot.tick < this.lastTrailTick) {
+        this.trails.clear();
+        this.lastTrailTick = -1;
+      }
+
       if (this.overlays.trails) {
         this.recordTrails(snapshot);
       }
@@ -232,6 +237,57 @@ export class CanvasRenderer {
       : (this.snapshot?.worldHeight ?? 900);
     this.camera.fitWorld(worldW, worldH, this.viewportWidth, this.viewportHeight);
     this.callbacks.onZoomChange?.(this.camera.zoom);
+  }
+
+  /** Réinitialise l'état visuel (traces, sélection et caméra) lors d'un chargement de monde. */
+  resetVisualState(): void {
+    this.trails.clear();
+    this.lastTrailTick = -1;
+    this.selectedCreatureId = null;
+    this.followSelected = false;
+    this.recenter();
+  }
+
+  /** Génère une miniature légère de la carte (terrain + créatures) pour les sauvegardes IndexedDB. */
+  captureThumbnail(maxWidth = 220): string | undefined {
+    try {
+      if (!this.terrainCache) return undefined;
+      const srcW = this.terrainCache.width;
+      const srcH = this.terrainCache.height;
+      if (srcW <= 0 || srcH <= 0) return undefined;
+
+      const scale = Math.min(1, maxWidth / srcW);
+      const width = Math.max(40, Math.round(srcW * scale));
+      const height = Math.max(25, Math.round(srcH * scale));
+
+      const offscreen = document.createElement('canvas');
+      offscreen.width = width;
+      offscreen.height = height;
+      const ctx = offscreen.getContext('2d');
+      if (!ctx) return undefined;
+
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(this.terrainCache, 0, 0, width, height);
+
+      const snap = this.renderSnapshot;
+      if (snap && snap.creatureCount > 0 && snap.creatureBuffer.length > 0 && snap.worldWidth > 0) {
+        const sx = width / snap.worldWidth;
+        const sy = height / snap.worldHeight;
+        const buf = snap.creatureBuffer;
+        for (let i = 0; i < snap.creatureCount; i += 1) {
+          const base = i * CREATURE_STRIDE;
+          const x = buf[base] * sx;
+          const y = buf[base + 1] * sy;
+          const hue = Math.round(buf[base + 5]);
+          ctx.fillStyle = `hsl(${hue} 85% 64%)`;
+          ctx.fillRect(x - 1, y - 1, 2.2, 2.2);
+        }
+      }
+
+      return offscreen.toDataURL('image/jpeg', 0.72);
+    } catch {
+      return undefined;
+    }
   }
 
   start(): void {

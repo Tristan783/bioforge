@@ -302,3 +302,128 @@ export const TICKS_PER_YEAR = 7200; // 2 minutes par année à ×1 (30 s par sai
 export const PLANT_STRIDE = 4; // [x, y, energy, kind]
 export const CREATURE_STRIDE = 11; // [x, y, angle, size, energyRatio, hue, swimPhase, diet, id, visionRange, visionFov]
 export const CARCASS_STRIDE = 3; // [x, y, decayRatio]
+
+export const SAVE_FORMAT_VERSION = 1 as const;
+
+export interface SerializedBrain {
+  wIH: number[];
+  bH: number[];
+  wHO: number[];
+  bO: number[];
+}
+
+export interface SerializedGenome {
+  size: number;
+  maxSpeed: number;
+  visionRange: number;
+  visionFov: number;
+  diet: number;
+  optimalTemp: number;
+  hue: number;
+}
+
+export interface SerializedPlant {
+  id: number;
+  x: number;
+  y: number;
+  cellIdx: number;
+  energy: number;
+  age: number;
+  maxAge: number;
+  kind: 0 | 1 | 2;
+  seedCooldown: number;
+}
+
+export interface SerializedCreature {
+  id: number;
+  x: number;
+  y: number;
+  angle: number;
+  speed: number;
+  energy: number;
+  maxEnergy: number;
+  age: number;
+  maxAge: number;
+  swimPhase: number;
+  reproCooldown: number;
+  attackCooldown: number;
+  genome: SerializedGenome;
+  brain: SerializedBrain;
+  speciesId: number;
+  generation: number;
+  offspringCount: number;
+  lastInputs?: number[];
+  lastHidden?: number[];
+  lastOutputs?: number[];
+}
+
+export interface SerializedCarcass {
+  x: number;
+  y: number;
+  energy: number;
+  maxEnergy: number;
+}
+
+export interface SerializedSpeciesRecord {
+  id: number;
+  name: string;
+  parentId: number | null;
+  hue: number;
+  createdTick: number;
+  extinctTick: number | null;
+  founderGenome: SerializedGenome;
+  founderBrain: SerializedBrain;
+  livingCount: number;
+  totalBorn: number;
+}
+
+export interface SerializedWorldState {
+  format: 'bioforge-world';
+  formatVersion: typeof SAVE_FORMAT_VERSION;
+  savedAt: string;
+  name?: string;
+  config: SimulationConfig;
+  tick: number;
+  rngState: number;
+  heartbeatPhase: number;
+  plants: {
+    nextId: number;
+    items: SerializedPlant[];
+  };
+  creatures: {
+    nextId: number;
+    items: SerializedCreature[];
+    carcasses: SerializedCarcass[];
+  };
+  species: {
+    nextId: number;
+    items: SerializedSpeciesRecord[];
+  };
+  history: {
+    sampleInterval: number;
+    points: HistoryPoint[];
+  };
+}
+
+export interface SavedWorldMeta {
+  id: string;
+  name: string;
+  isAutosave: boolean;
+  savedAt: string;
+  seed: string;
+  mapSize: MapSizePreset;
+  tick: number;
+  year: number;
+  season: SeasonId;
+  creatureCount: number;
+  plantCount: number;
+  activeSpeciesCount: number;
+  maxGeneration: number;
+  thumbnail?: string;
+}
+
+export interface SavedWorldRecord {
+  id: string;
+  meta: SavedWorldMeta;
+  state: SerializedWorldState;
+}

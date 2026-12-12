@@ -4,6 +4,7 @@ import {
   PLANT_STRIDE,
   type MapSizePreset,
   type SeasonState,
+  type SerializedPlant,
   type TerrainData,
 } from '../shared/types';
 import { SeededRng } from './rng';
@@ -242,5 +243,51 @@ export class PlantSystem {
       buf[base + 3] = p.kind;
     }
     return buf;
+  }
+
+  serialize(): { nextId: number; items: SerializedPlant[] } {
+    return {
+      nextId: this.nextId,
+      items: this.plants.map((p) => ({
+        id: p.id,
+        x: p.x,
+        y: p.y,
+        cellIdx: p.cellIdx,
+        energy: p.energy,
+        age: p.age,
+        maxAge: p.maxAge,
+        kind: p.kind,
+        seedCooldown: p.seedCooldown,
+      })),
+    };
+  }
+
+  restore(
+    data: { nextId: number; items: SerializedPlant[] },
+    terrain: TerrainData,
+    mapSize: MapSizePreset,
+  ): void {
+    const totalCells = terrain.cols * terrain.rows;
+    this.cellOccupancy = new Uint8Array(totalCells);
+    this.maxPlants = MAP_SIZE_DIMENSIONS[mapSize].maxPlants;
+    this.nextId = data.nextId;
+    this.plants = data.items.map((p) => ({
+      id: p.id,
+      x: p.x,
+      y: p.y,
+      cellIdx: p.cellIdx,
+      energy: p.energy,
+      age: p.age,
+      maxAge: p.maxAge,
+      kind: p.kind,
+      seedCooldown: p.seedCooldown,
+    }));
+
+    for (let i = 0; i < this.plants.length; i += 1) {
+      const idx = this.plants[i].cellIdx;
+      if (idx >= 0 && idx < totalCells) {
+        this.cellOccupancy[idx] = 1;
+      }
+    }
   }
 }

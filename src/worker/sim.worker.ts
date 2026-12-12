@@ -262,6 +262,30 @@ workerScope.addEventListener('message', (event) => {
         sendTerrain();
         sendSnapshot(true);
         break;
+
+      case 'REQUEST_SERIALIZE':
+        post({
+          type: 'SERIALIZED_STATE',
+          requestId: msg.requestId,
+          state: simulation.serialize(),
+        });
+        break;
+
+      case 'LOAD_STATE':
+        advanceRemaining = 0;
+        running = false;
+        stopLoop();
+        simulation.loadState(msg.state);
+        tickAccumulator = 0;
+        ticksInWindow = 0;
+        sendTerrain();
+        sendSnapshot(true);
+        post({
+          type: 'STATE_LOADED',
+          tick: simulation.tick,
+          seed: simulation.seed,
+        });
+        break;
     }
   } catch (err) {
     post({

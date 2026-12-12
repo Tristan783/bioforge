@@ -41,4 +41,14 @@ export class SeededRng {
   int(min: number, max: number): number {
     return Math.floor(this.range(min, max + 1));
   }
+
+  /** Expose l'état interne 32-bit pour la sérialisation déterministe. */
+  getState(): number {
+    return this.state >>> 0;
+  }
+
+  /** Restaure l'état interne 32-bit exact du générateur. */
+  setState(state: number): void {
+    this.state = state >>> 0;
+  }
 }

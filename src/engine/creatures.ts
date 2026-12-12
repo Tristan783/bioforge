@@ -6,6 +6,9 @@ import {
   type DietCounts,
   type InspectedCreatureDetail,
   type SeasonState,
+  type SerializedCarcass,
+  type SerializedCreature,
+  type SerializedSpeciesRecord,
   type SimulationConfig,
   type TerrainData,
 } from '../shared/types';
@@ -16,11 +19,13 @@ import {
   BrainInput,
   BrainOutput,
   createStarterBrain,
+  deserializeBrain,
   evaluateBrain,
   mutateBrain,
+  serializeBrain,
   type NeuralBrain,
 } from './brain';
-import { createInitialGenome, mutateGenome, type Genome } from './genome';
+import { cloneGenome, createInitialGenome, mutateGenome, type Genome } from './genome';
 import type { PlantSystem } from './plants';
 import type { SeededRng } from './rng';
 import { SpatialGrid } from './spatialGrid';
@@ -867,5 +872,109 @@ export class CreatureSystem {
       buf[base + 2] = Math.max(0, Math.min(1, car.energy / car.maxEnergy));
     }
     return buf;
+  }
+
+  serialize(): {
+    nextId: number;
+    items: SerializedCreature[];
+    carcasses: SerializedCarcass[];
+    species: { nextId: number; items: SerializedSpeciesRecord[] };
+  } {
+    return {
+      nextId: this.nextId,
+      items: this.creatures.map((c) => ({
+        id: c.id,
+        x: c.x,
+        y: c.y,
+        angle: c.angle,
+        speed: c.speed,
+        energy: c.energy,
+        maxEnergy: c.maxEnergy,
+        age: c.age,
+        maxAge: c.maxAge,
+        swimPhase: c.swimPhase,
+        reproCooldown: c.reproCooldown,
+        attackCooldown: c.attackCooldown,
+        genome: cloneGenome(c.genome),
+        brain: serializeBrain(c.brain),
+        speciesId: c.speciesId,
+        generation: c.generation,
+        offspringCount: c.offspringCount,
+        lastInputs: Array.from(c.lastInputs),
+        lastHidden: Array.from(c.lastHidden),
+        lastOutputs: Array.from(c.lastOutputs),
+      })),
+      carcasses: this.carcasses.map((car) => ({
+        x: car.x,
+        y: car.y,
+        energy: car.energy,
+        maxEnergy: car.maxEnergy,
+      })),
+      species: this.species.serialize(),
+    };
+  }
+
+  restore(
+    terrain: TerrainData,
+    config: SimulationConfig,
+    data: {
+      nextId: number;
+      items: SerializedCreature[];
+      carcasses: SerializedCarcass[];
+      species: { nextId: number; items: SerializedSpeciesRecord[] };
+    },
+    tick: number,
+  ): void {
+    const worldW = terrain.cols * terrain.cellSize;
+    const worldH = terrain.rows * terrain.cellSize;
+    this.plantGrid = new SpatialGrid(worldW, worldH, 36);
+    this.carcassGrid = new SpatialGrid(worldW, worldH, 36);
+    this.creatureGrid = new SpatialGrid(worldW, worldH, 36);
+    this.maxCreatures = MAP_SIZE_DIMENSIONS[config.mapSize].maxCreatures;
+
+    this.species.restore(data.species);
+    this.nextId = data.nextId;
+
+    const toFloat32 = (src: readonly number[] | undefined, len: number): Float32Array => {
+      const out = new Float32Array(len);
+      if (!src) return out;
+      const n = Math.min(src.length, len);
+      for (let i = 0; i < n; i += 1) {
+        out[i] = Number.isFinite(src[i]) ? src[i] : 0;
+      }
+      return out;
+    };
+
+    this.creatures = data.items.map((raw) => ({
+      id: raw.id,
+      x: raw.x,
+      y: raw.y,
+      angle: raw.angle,
+      speed: raw.speed,
+      energy: raw.energy,
+      maxEnergy: raw.maxEnergy,
+      age: raw.age,
+      maxAge: raw.maxAge,
+      swimPhase: raw.swimPhase,
+      reproCooldown: raw.reproCooldown,
+      attackCooldown: raw.attackCooldown,
+      genome: cloneGenome(raw.genome),
+      brain: deserializeBrain(raw.brain),
+      speciesId: raw.speciesId,
+      generation: raw.generation,
+      offspringCount: raw.offspringCount,
+      lastInputs: toFloat32(raw.lastInputs, BRAIN_INPUTS),
+      lastHidden: toFloat32(raw.lastHidden, BRAIN_HIDDEN),
+      lastOutputs: toFloat32(raw.lastOutputs, BRAIN_OUTPUTS),
+    }));
+
+    this.carcasses = data.carcasses.map((car) => ({
+      x: car.x,
+      y: car.y,
+      energy: car.energy,
+      maxEnergy: car.maxEnergy,
+    }));
+
+    this.refreshMetrics(tick);
   }
 }

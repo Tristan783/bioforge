@@ -1,4 +1,4 @@
-# BioForge — Feuille de Route (Steps 0 → 6)
+# BioForge — Feuille de Route (Steps 0 → 8)
 
 Ce document découpe la construction de **BioForge** en étapes progressives. Chaque étape apporte un **résultat concret, visible et testable** avant de passer à la suivante.
 
@@ -94,27 +94,48 @@ Ce document découpe la construction de **BioForge** en étapes progressives. Ch
 
 ---
 
-## Step 6 — Sauvegarde, Chargement & Partage
+## Step 6 — Sauvegarde, Chargement & Partage *(Terminé)*
 
 **Objectif :** Permettre de conserver ses expériences dans la durée et de les partager.
 
-- [ ] Sérialisation complète d'un monde (configuration, seed RNG, état du terrain/saisons, créatures, espèces, historique des courbes)
-- [ ] Persistance automatique locale dans **IndexedDB** (liste de mondes sauvegardés, reprise rapide)
-- [ ] **Export / Import** en fichiers `.bioforge.json`
-- [ ] Partage rapide d'une graine RNG + paramètres de monde
+- [x] Sérialisation complète d'un monde (configuration, seed RNG, état du terrain/saisons, créatures, espèces, historique des courbes)
+- [x] Persistance automatique locale dans **IndexedDB** (liste de mondes sauvegardés, reprise rapide)
+- [x] **Export / Import** en fichiers `.bioforge.json`
+- [x] Partage rapide d'une graine RNG + paramètres de monde
 
 **Critère de validation :** On peut sauvegarder une simulation en cours, fermer le navigateur, revenir plus tard (ou importer un fichier `.bioforge.json`) et reprendre exactement au même tick.
 
 ---
 
-## Step 7 — Équilibrage écologique, Niches & Vie aquatique *(Notes & Pistes d'amélioration)*
+## Step 7 — Équilibrage écologique terrestre, Niches & Spéciation lisible
 
-**Objectif :** Enrichir la diversité des niches évolutives et lisser les cycles climatiques et phylogénétiques.
+**Objectif :** Faire émerger de vraies stratégies de survie saisonnières (r/K, migration, torpeur apprise) et des morphologies variées (petits agiles vs grands robustes) tout en rendant l'arbre phylogénétique clairement lisible.
 
-- [ ] **Adoucir les hivers & cycles de vie** : éviter que la population ne s'effondre presque à zéro chaque hiver (durée de vie, réserves hivernales / plantes vivaces résistantes au froid)
-- [ ] **Diversifier les sources de nourriture terrestres** : ressources demandant une grande taille vs petite taille (éviter que tout le monde converge vers la même taille et vitesse maximale)
-- [ ] **Écosystème aquatique & amphibiens** : algues / plancton qui poussent dans l'eau (moins sensibles aux saisons), trait génétique aquatique/nage permettant l'émergence de poissons/amphibiens herbivores et de prédateurs aquatiques
-- [ ] **Spéciation & Arbre phylogénétique plus lisibles** : élargir le seuil d'espèce (ou regrouper/filtrer les micro-espèces éphémères) pour un vrai arbre lisible à quelques dizaines de branches plutôt que des milliers
+- [ ] **Hivers exigeants & végétation différenciée (petits vs grands)** :
+  - Conserver des hivers véritablement rudes qui déciment l'herbe des plaines (`kind = 0`).
+  - Transformer les buissons/fruits forestiers (`kind = 1`) en plantes **vivaces** (plus rares, pousse lente, entrent en dormance hivernale avec valeur nutritive réduite) et **coriaces** : très riches pour les grandes créatures, peu exploitables par les toutes petites.
+  - Garder les plantes arides/racines (`kind = 2`) comme ressource rare et résistante aux extrêmes thermiques.
+- [ ] **Cycles de vie r/K & réserves hivernales** :
+  - Ralentir globalement le rythme de reproduction pour éviter les explosions démographiques suivies d'effondrements.
+  - Faire croître fortement la capacité de stockage énergétique (réserves) et la longévité avec la taille corporelle (compromis : petits = peu de réserves mais reproduction plus rapide en été ; grands = grosses réserves pour traverser l'hiver mais reproduction plus lente).
+- [ ] **Signal saisonnier & torpeur émergente (non scriptée)** :
+  - Ajouter 2 entrées sensorielles saisonnières / photopériode (`sin`/`cos` du cycle annuel) dans le réseau de neurones (`BRAIN_INPUTS` 12 → 14, avec compatibilité descendante lors du chargement d'anciennes sauvegardes).
+  - Physique métabolique : rester presque immobile au froid réduit naturellement fortement le coût métabolique de base (économie d'énergie / torpeur émergente), sans jamais forcer l'hibernation — les lignées peuvent ainsi apprendre à hiberner, migrer vers les zones chaudes ou chasser en hiver.
+- [ ] **Spéciation & Arbre phylogénétique lisibles** :
+  - Durcir nettement le seuil de spéciation biologique (~2,5× plus strict dans `src/engine/species.ts`) pour obtenir quelques dizaines de vraies lignées divergentes.
+  - Ajouter dans `ObservatoryModal.tsx` un filtre par défaut **« Lignées majeures »** (masquant les micro-espèces éteintes à très peu de naissances) avec un bouton pour tout afficher.
+
+**Critère de validation :** Sur plusieurs années accélérées (+1 An / Turbo), les hivers restent exigeants sans vider la carte, plusieurs niches morphologiques (petits rapides vs grands à fortes réserves) coexistent, des comportements saisonniers émergent spontanément, et l'arbre phylogénétique reste lisible à quelques dizaines de branches majeures.
+
+---
+
+## Step 8 — Écosystème aquatique & Amphibiens *(Prochaine étape après Step 7)*
+
+**Objectif :** Peupler les océans et rivages avec une véritable chaîne alimentaire aquatique et des transitions terre-mer.
+
+- [ ] **Flore aquatique** : algues / plancton qui poussent dans l'eau (moins sensibles aux saisons que les plantes terrestres).
+- [ ] **Trait génétique aquatique** (`0` terrestre ↔ `0.5` amphibien ↔ `1` aquatique) avec compromis naturel nage/marche.
+- [ ] **Faune marine & côtière** : poissons herbivores, amphibiens sur les plages/eaux peu profondes et prédateurs aquatiques.
 
 ---
 

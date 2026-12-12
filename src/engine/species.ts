@@ -1,5 +1,5 @@
-import type { SpeciesSummary } from '../shared/types';
-import { brainDistance, cloneBrain, type NeuralBrain } from './brain';
+import type { SerializedSpeciesRecord, SpeciesSummary } from '../shared/types';
+import { brainDistance, cloneBrain, deserializeBrain, serializeBrain, type NeuralBrain } from './brain';
 import { cloneGenome, genomeDistance, type Genome } from './genome';
 import type { SeededRng } from './rng';
 
@@ -218,5 +218,49 @@ export class SpeciesRegistry {
       totalBorn: sp.totalBorn,
       founderDiet: sp.founderGenome.diet,
     }));
+  }
+
+  serialize(): { nextId: number; items: SerializedSpeciesRecord[] } {
+    return {
+      nextId: this.nextId,
+      items: this.speciesList.map((sp) => ({
+        id: sp.id,
+        name: sp.name,
+        parentId: sp.parentId,
+        hue: sp.hue,
+        createdTick: sp.createdTick,
+        extinctTick: sp.extinctTick,
+        founderGenome: cloneGenome(sp.founderGenome),
+        founderBrain: serializeBrain(sp.founderBrain),
+        livingCount: sp.livingCount,
+        totalBorn: sp.totalBorn,
+      })),
+    };
+  }
+
+  restore(data: { nextId: number; items: SerializedSpeciesRecord[] }): void {
+    this.speciesList = [];
+    this.speciesById.clear();
+    this.usedNames.clear();
+    this.nextId = data.nextId;
+
+    for (let i = 0; i < data.items.length; i += 1) {
+      const raw = data.items[i];
+      const record: SpeciesRecord = {
+        id: raw.id,
+        name: raw.name,
+        parentId: raw.parentId,
+        hue: raw.hue,
+        createdTick: raw.createdTick,
+        extinctTick: raw.extinctTick,
+        founderGenome: cloneGenome(raw.founderGenome),
+        founderBrain: deserializeBrain(raw.founderBrain),
+        livingCount: raw.livingCount,
+        totalBorn: raw.totalBorn,
+      };
+      this.speciesList.push(record);
+      this.speciesById.set(record.id, record);
+      this.usedNames.add(record.name);
+    }
   }
 }

@@ -1,5 +1,6 @@
 import type { MainToWorkerMessage, WorkerToMainMessage } from '../shared/protocol';
 import type {
+  SerializedWorldState,
   SimulationConfig,
   SimulationSnapshot,
   SimulationSpeed,
@@ -9,6 +10,7 @@ import type {
 export interface WorkerClientHandlers {
   onSnapshot: (snapshot: SimulationSnapshot) => void;
   onTerrain: (terrain: TerrainData) => void;
+  onStateLoaded?: (tick: number, seed: string) => void;
   onError?: (message: string) => void;
 }
 
@@ -29,6 +31,11 @@ export class SimulationWorkerClient {
   private configBusy = false;
   private inflightConfig: Partial<SimulationConfig> | null = null;
   private pendingConfig: Partial<SimulationConfig> | null = null;
+  private serializeRequests = new Map<
+    string,
+    { resolve: (state: SerializedWorldState) => void; reject: (err: Error) => void }
+  >();
+  private serializeSeq = 0;
 
   constructor(handlers: WorkerClientHandlers) {
     this.worker = new Worker(new URL('./sim.worker.ts', import.meta.url), {
@@ -49,20 +56,38 @@ export class SimulationWorkerClient {
       } else if (msg.type === 'TERRAIN') {
         handlers.onTerrain(msg.terrain);
         this.ackConfig();
+      } else if (msg.type === 'SERIALIZED_STATE') {
+        const pending = this.serializeRequests.get(msg.requestId);
+        if (pending) {
+          this.serializeRequests.delete(msg.requestId);
+          pending.resolve(msg.state);
+        }
+      } else if (msg.type === 'STATE_LOADED') {
+        handlers.onStateLoaded?.(msg.tick, msg.seed);
       } else if (msg.type === 'ERROR') {
         this.configBusy = false;
         this.inflightConfig = null;
         this.pendingConfig = null;
+        this.rejectPendingSerializations(msg.message);
         handlers.onError?.(msg.message);
       }
     });
 
     this.worker.addEventListener('error', (event) => {
+      const message = event.message || 'Erreur fatale du Web Worker';
       this.configBusy = false;
       this.inflightConfig = null;
       this.pendingConfig = null;
-      handlers.onError?.(event.message || 'Erreur fatale du Web Worker');
+      this.rejectPendingSerializations(message);
+      handlers.onError?.(message);
     });
+  }
+
+  private rejectPendingSerializations(message: string): void {
+    for (const pending of this.serializeRequests.values()) {
+      pending.reject(new Error(message));
+    }
+    this.serializeRequests.clear();
   }
 
   private ackConfig(): void {
@@ -133,7 +158,23 @@ export class SimulationWorkerClient {
     this.send({ type: 'RESET', config });
   }
 
+  requestSerialize(): Promise<SerializedWorldState> {
+    const requestId = `ser-${++this.serializeSeq}`;
+    return new Promise<SerializedWorldState>((resolve, reject) => {
+      this.serializeRequests.set(requestId, { resolve, reject });
+      this.send({ type: 'REQUEST_SERIALIZE', requestId });
+    });
+  }
+
+  loadState(state: SerializedWorldState): void {
+    this.configBusy = false;
+    this.inflightConfig = null;
+    this.pendingConfig = null;
+    this.send({ type: 'LOAD_STATE', state });
+  }
+
   dispose(): void {
+    this.rejectPendingSerializations('Worker arrêté');
     this.worker.terminate();
   }
 }

@@ -1,9 +1,12 @@
+import { useEffect, useState } from 'react';
 import {
+  Check,
   Dices,
   Dna,
   Layers,
   PanelLeftClose,
   PanelLeftOpen,
+  Share2,
   SlidersHorizontal,
 } from 'lucide-react';
 import {
@@ -20,6 +23,7 @@ interface WorldCreatorPanelProps {
   onToggleOpen: () => void;
   onChangeConfig: (partial: Partial<SimulationConfig>) => void;
   onChangeViewMode: (mode: TerrainViewMode) => void;
+  onShareLink: () => Promise<boolean> | boolean | void;
 }
 
 const MAP_SIZES: MapSizePreset[] = ['small', 'medium', 'large'];
@@ -59,7 +63,23 @@ export function WorldCreatorPanel({
   onToggleOpen,
   onChangeConfig,
   onChangeViewMode,
+  onShareLink,
 }: WorldCreatorPanelProps) {
+  const [linkCopied, setLinkCopied] = useState(false);
+
+  useEffect(() => {
+    if (!linkCopied) return;
+    const timer = setTimeout(() => setLinkCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [linkCopied]);
+
+  const handleShareClick = async () => {
+    const ok = await onShareLink();
+    if (ok !== false) {
+      setLinkCopied(true);
+    }
+  };
+
   if (!open) {
     return (
       <button
@@ -117,7 +137,22 @@ export function WorldCreatorPanel({
           >
             <Dices className="h-4 w-4" />
           </button>
+          <button
+            type="button"
+            onClick={handleShareClick}
+            className={`flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition active:scale-95 ${
+              linkCopied
+                ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-300'
+                : 'border-slate-700 bg-slate-800 text-sky-300 hover:bg-slate-700'
+            }`}
+            title="Copier le lien de partage (graine + paramètres)"
+          >
+            {linkCopied ? <Check className="h-4 w-4" /> : <Share2 className="h-4 w-4" />}
+          </button>
         </div>
+        {linkCopied && (
+          <p className="mt-1 text-[11px] text-emerald-300">Lien copié dans le presse-papiers !</p>
+        )}
       </div>
 
       {/* Taille de la carte */}
