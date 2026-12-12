@@ -1,0 +1,118 @@
+# BioForge — Feuille de Route (Steps 0 → 6)
+
+Ce document découpe la construction de **BioForge** en étapes progressives. Chaque étape apporte un **résultat concret, visible et testable** avant de passer à la suivante.
+
+---
+
+## Step 0 — Socle technique & Documentation *(Terminé)*
+
+**Objectif :** Mettre en place une base de projet propre, testable et prête à évoluer, avec le Web Worker déjà branché au Canvas 2D plein écran.
+
+- [x] Rédiger `ARCHITECTURE.md` et `ROADMAP.md`
+- [x] Initialiser Vite + React + TypeScript strict + Tailwind CSS + Vitest
+- [x] Créer le générateur aléatoire déterministe (`src/engine/rng.ts`)
+- [x] Créer le moteur minimal (`src/engine/simulation.ts`) et ses tests unitaires
+- [x] Mettre en place le protocole typé et le Web Worker (`src/shared/`, `src/worker/`)
+- [x] Créer la caméra 2D interactive (pan + zoom vers le curseur) et le Canvas plein écran (`src/renderer/`)
+- [x] Créer la barre HUD minimale (`Play / Pause / +1 Tick / Vitesse / Recentrer / Seed`)
+
+**Critère de validation :** L'app tourne en local, la grille de monde est fluide au zoom/pan, le compteur de ticks avance depuis le Web Worker (jusqu'à ×50), et `npm run typecheck`, `npm test` et `npm run build` passent tous.
+
+---
+
+## Step 1 — Génération procédurale du terrain
+
+**Objectif :** Remplacer la grille vide par une vraie carte naturelle organique générée à partir d'une graine RNG.
+
+- [ ] Implémenter un générateur de bruit procédural déterministe (Simplex/Perlin multi-octaves / fBm) dans `src/engine/`
+- [ ] Générer 3 couches physiques : **altitude**, **humidité**, **température**
+- [ ] Classer chaque cellule en biome (eau profonde, eau peu profonde, plage/sable, plaine, forêt, forêt dense, désert, montagne, neige)
+- [ ] Ajouter un **ombrage topographique** (relief subtil) et un cache de rendu (`offscreen canvas`)
+- [ ] Créer le **panneau de création de monde** (graine RNG saisissable ou aléatoire, taille, niveau de mer, relief, température, humidité) avec **aperçu instantané**
+
+**Critère de validation :** Deux lancements avec la même graine produisent exactement la même carte ; la carte est belle, lisible et fluide à 60 FPS en zoomant et déplaçant la caméra.
+
+---
+
+## Step 2 — Saisons, Climat & Végétation
+
+**Objectif :** Rendre l'environnement vivant et cyclique avant d'y introduire la faune.
+
+- [ ] Implémenter l'horloge annuelle et le **cycle des saisons** (Printemps, Été, Automne, Hiver)
+- [ ] Faire varier la température locale et la fertilité selon la saison et le biome
+- [ ] Adapter subtilement les teintes visuelles de la carte selon la saison (verdure printanière, teintes automnales, neige hivernale)
+- [ ] Ajouter le système de **plantes / végétation** (pousse selon fertilité, proximité de l'eau et saison, densité plafonnée)
+- [ ] Afficher la saison courante et le nombre de plantes dans le HUD
+
+**Critère de validation :** En accélérant le temps (×15 / ×50), on voit clairement les saisons défiler et la végétation prospérer au printemps/été puis reculer en hiver.
+
+---
+
+## Step 3 — Premières créatures & Physique de base
+
+**Objectif :** Introduire des agents mobiles dans le terrarium et valider la physique, l'énergie et les performances.
+
+- [ ] Définir la structure d'une créature (position, angle, vitesse, énergie, âge, taille, couleur)
+- [ ] Implémenter une **grille spatiale** dans `src/engine/` pour des recherches de voisinage rapides
+- [ ] Gérer les déplacements, les bordures du monde et les obstacles (eau / montagnes infranchissables ou pénalisantes)
+- [ ] Ajouter le métabolisme (coût d'exister + coût de déplacement), l'alimentation sur les plantes et la mort (apparition de **carcasses** qui se décomposent lentement)
+- [ ] Implémenter un comportement simple temporaire (aller vers la nourriture proche, éviter l'eau) pour valider le cycle de vie
+- [ ] Dessiner les créatures de façon organique et expressive (corps, yeux, orientation, léger mouvement)
+
+**Critère de validation :** Des centaines de créatures vivent, mangent, bougent et meurent à 60 FPS sur la carte saisonnière.
+
+---
+
+## Step 4 — Cerveau neuronal, Évolution & Spéciation
+
+**Objectif :** Remplacer les réflexes fixes par de vrais cerveaux qui évoluent par sélection naturelle.
+
+- [ ] Implémenter le **génome physique** continu (taille, vitesse max, portée/angle de vision, régime alimentaire `0.0` herbivore ↔ `1.0` carnivore, tolérance thermique, couleur de lignée)
+- [ ] Implémenter le **réseau de neurones léger** (entrées sensorielles → couche cachée `tanh` → sorties motrices : rotation, vitesse, manger/attaquer, se reproduire)
+- [ ] Activer la **chaîne alimentaire complète** (herbivores, omnivores, chasse/combat carnivores, charognards sur carcasses)
+- [ ] Implémenter la **reproduction avec mutations** (génome + poids synaptiques)
+- [ ] Implémenter la **détection automatique d'espèces** (divergence génétique → nouvelle espèce avec ID, couleur, nom généré et parenté)
+
+**Critère de validation :** En laissant tourner plusieurs centaines de générations, des comportements émergents (recherche active de nourriture, fuite, prédation) et plusieurs espèces distinctes apparaissent spontanément.
+
+---
+
+## Step 5 — Observatoire scientifique & Mode ×50 avancé
+
+**Objectif :** Donner à l'utilisateur tous les outils d'observation pour comprendre ce qui se passe dans son écosystème.
+
+- [ ] Sélection d'une créature au clic + **suivi caméra automatique**
+- [ ] **Inspecteur de créature en direct** : fiche complète (espèce, génération, âge, énergie, régime, traits, descendants) + **visualisation animée du réseau de neurones**
+- [ ] **Calques d'observation** activables : cônes de vision, traces de déplacement, indicateurs d'énergie / régime
+- [ ] **Tableau de bord scientifique** :
+  - Courbes temporelles de populations (plantes, herbivores, omnivores, carnivores, espèces)
+  - Courbes de dérive génétique (taille, vitesse, vision moyennes)
+  - **Arbre phylogénétique** des lignées
+- [ ] Mode **avance rapide / headless** optimisé pour sauter des centaines de générations sans ramer
+
+**Critère de validation :** L'observatoire permet de suivre une lignée en détail, de voir son cerveau réagir en temps réel et de lire l'histoire évolutive du monde sur les graphiques.
+
+---
+
+## Step 6 — Sauvegarde, Chargement & Partage
+
+**Objectif :** Permettre de conserver ses expériences dans la durée et de les partager.
+
+- [ ] Sérialisation complète d'un monde (configuration, seed RNG, état du terrain/saisons, créatures, espèces, historique des courbes)
+- [ ] Persistance automatique locale dans **IndexedDB** (liste de mondes sauvegardés, reprise rapide)
+- [ ] **Export / Import** en fichiers `.bioforge.json`
+- [ ] Partage rapide d'une graine RNG + paramètres de monde
+
+**Critère de validation :** On peut sauvegarder une simulation en cours, fermer le navigateur, revenir plus tard (ou importer un fichier `.bioforge.json`) et reprendre exactement au même tick.
+
+---
+
+## Idées post-v1 (Extensions futures)
+
+Conservées pour plus tard (voir section 6 de [SPEC.md](./SPEC.md)) :
+- Phéromones / communication chimique
+- Mémoire récurrente dans les cerveaux
+- Reproduction sexuée (crossover)
+- Pathogènes / maladies
+- Panneau d'événements climatiques (sécheresse, ère glaciaire, météore)
+- Export timelapse

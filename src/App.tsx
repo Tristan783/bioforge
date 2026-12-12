@@ -1,0 +1,109 @@
+import { useEffect, useRef, useState } from 'react';
+import { CanvasRenderer } from './renderer/canvasRenderer';
+import {
+  DEFAULT_SIMULATION_CONFIG,
+  type SimulationSnapshot,
+  type SimulationSpeed,
+} from './shared/types';
+import { HudBar } from './ui/HudBar';
+import { SimulationWorkerClient } from './worker/workerClient';
+
+export function App() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const rendererRef = useRef<CanvasRenderer | null>(null);
+  const workerRef = useRef<SimulationWorkerClient | null>(null);
+
+  const [snapshot, setSnapshot] = useState<SimulationSnapshot | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [workerError, setWorkerError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const renderer = new CanvasRenderer(canvas, {
+      onZoomChange: (nextZoom) => setZoom(nextZoom),
+    });
+    rendererRef.current = renderer;
+    renderer.start();
+
+    const workerClient = new SimulationWorkerClient({
+      onSnapshot: (nextSnapshot) => {
+        renderer.setSnapshot(nextSnapshot);
+        setSnapshot(nextSnapshot);
+      },
+      onError: (message) => {
+        setWorkerError(message);
+      },
+    });
+    workerRef.current = workerClient;
+    workerClient.init(DEFAULT_SIMULATION_CONFIG);
+
+    return () => {
+      workerClient.dispose();
+      workerRef.current = null;
+      renderer.dispose();
+      rendererRef.current = null;
+    };
+  }, []);
+
+  const handleTogglePlay = () => {
+    if (!workerRef.current) return;
+    if (snapshot?.running) {
+      workerRef.current.pause();
+    } else {
+      workerRef.current.play();
+    }
+  };
+
+  const handleStep = () => {
+    workerRef.current?.step(1);
+  };
+
+  const handleSpeedChange = (speed: SimulationSpeed) => {
+    workerRef.current?.setSpeed(speed);
+  };
+
+  const handleReset = () => {
+    workerRef.current?.reset();
+  };
+
+  const handleRecenter = () => {
+    rendererRef.current?.recenter();
+  };
+
+  return (
+    <main className="relative h-full w-full overflow-hidden bg-[#090d14]">
+      {/* En-tête discret de l'observatoire */}
+      <header className="pointer-events-none fixed left-5 top-4 z-10 flex items-center gap-2.5">
+        <div className="h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.8)]" />
+        <h1 className="text-sm font-semibold tracking-wide text-slate-100">BioForge</h1>
+        <span className="rounded-md border border-slate-700/80 bg-slate-900/80 px-2 py-0.5 font-mono text-[11px] text-slate-400">
+          Step 0 · Socle
+        </span>
+      </header>
+
+      {workerError && (
+        <div className="fixed right-5 top-4 z-20 rounded-xl border border-rose-500/50 bg-rose-950/90 px-4 py-2 text-xs text-rose-200">
+          Erreur Worker : {workerError}
+        </div>
+      )}
+
+      {/* Canvas plein écran */}
+      <canvas ref={canvasRef} className="block h-full w-full" />
+
+      {/* Barre de contrôle flottante */}
+      <HudBar
+        snapshot={snapshot}
+        zoom={zoom}
+        onTogglePlay={handleTogglePlay}
+        onStep={handleStep}
+        onSpeedChange={handleSpeedChange}
+        onReset={handleReset}
+        onRecenter={handleRecenter}
+      />
+    </main>
+  );
+}
+
+export default App;
