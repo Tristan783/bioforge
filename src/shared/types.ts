@@ -6,6 +6,7 @@ export interface ObservationOverlays {
   vision: VisionOverlayMode;
   trails: boolean;
   energyBars: boolean;
+  pheromones: boolean;
 }
 
 export interface InspectedCreatureDetail {
@@ -264,6 +265,12 @@ export interface SimulationSnapshot {
   totalSpeciesCount: number;
   maxGeneration: number;
   dietCounts: DietCounts;
+  sexualBirthCount: number;
+  asexualBirthCount: number;
+  pheromoneCols: number;
+  pheromoneRows: number;
+  /** Buffer plat : [green0..255, red0..255] × (pheromoneCols * pheromoneRows) */
+  pheromoneBuffer: Uint8Array;
   headlessActive: boolean;
   advanceRemainingTicks: number;
   selectedCreature: InspectedCreatureDetail | null;
@@ -310,7 +317,7 @@ export const PLANT_STRIDE = 4; // [x, y, energy, kind]
 export const CREATURE_STRIDE = 12; // [x, y, angle, size, energyRatio, hue, swimPhase, diet, id, visionRange, visionFov, aquatic]
 export const CARCASS_STRIDE = 3; // [x, y, decayRatio]
 
-export const SAVE_FORMAT_VERSION = 3 as const;
+export const SAVE_FORMAT_VERSION = 4 as const;
 
 export interface SerializedBrain {
   wIH: number[];
@@ -410,6 +417,17 @@ export interface SerializedWorldState {
   history: {
     sampleInterval: number;
     points: HistoryPoint[];
+  };
+  pheromones: {
+    cols: number;
+    rows: number;
+    cellSize: number;
+    green: number[];
+    red: number[];
+  };
+  birthStats?: {
+    sexual: number;
+    asexual: number;
   };
 }
 

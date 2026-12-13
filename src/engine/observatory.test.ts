@@ -47,11 +47,11 @@ describe('Observatoire & Inspection (Step 5)', () => {
     const snapSelected = sim.getSnapshot(false, 1, 0);
     expect(snapSelected.selectedCreature).not.toBeNull();
     expect(snapSelected.selectedCreature?.id).toBe(firstId);
-    expect(snapSelected.selectedCreature?.inputs).toHaveLength(18);
-    expect(snapSelected.selectedCreature?.hidden).toHaveLength(8);
-    expect(snapSelected.selectedCreature?.outputs).toHaveLength(4);
-    expect(snapSelected.selectedCreature?.wIH).toHaveLength(144);
-    expect(snapSelected.selectedCreature?.wHO).toHaveLength(32);
+    expect(snapSelected.selectedCreature?.inputs).toHaveLength(22);
+    expect(snapSelected.selectedCreature?.hidden).toHaveLength(12);
+    expect(snapSelected.selectedCreature?.outputs).toHaveLength(6);
+    expect(snapSelected.selectedCreature?.wIH).toHaveLength(264);
+    expect(snapSelected.selectedCreature?.wHO).toHaveLength(72);
 
     sim.setSelectedCreature(999999);
     const snapUnknown = sim.getSnapshot(false, 1, 0);

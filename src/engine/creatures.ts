@@ -20,17 +20,26 @@ import {
   BrainInput,
   BrainOutput,
   createStarterBrain,
+  crossoverBrain,
   deserializeBrain,
   evaluateBrain,
   mutateBrain,
   serializeBrain,
   type NeuralBrain,
 } from './brain';
-import { cloneGenome, createInitialGenome, mutateGenome, type Genome } from './genome';
+import {
+  cloneGenome,
+  createInitialGenome,
+  crossoverGenome,
+  genomeDistance,
+  mutateGenome,
+  type Genome,
+} from './genome';
+import type { PheromoneGrid } from './pheromones';
 import type { PlantSystem } from './plants';
 import type { SeededRng } from './rng';
 import { SpatialGrid } from './spatialGrid';
-import { SpeciesRegistry } from './species';
+import { SPECIATION_THRESHOLD, SpeciesRegistry } from './species';
 
 export interface Creature {
   id: number;
@@ -154,6 +163,8 @@ export class CreatureSystem {
   private activeSpeciesCount = 0;
   private maxGeneration = 1;
   private dietCounts: DietCounts = { herbivores: 0, omnivores: 0, carnivores: 0 };
+  private sexualBirthCount = 0;
+  private asexualBirthCount = 0;
 
   constructor(terrain: TerrainData, config: SimulationConfig, rng: SeededRng) {
     const worldW = terrain.cols * terrain.cellSize;
@@ -189,6 +200,14 @@ export class CreatureSystem {
 
   get currentDietCounts(): DietCounts {
     return this.dietCounts;
+  }
+
+  get sexualBirths(): number {
+    return this.sexualBirthCount;
+  }
+
+  get asexualBirths(): number {
+    return this.asexualBirthCount;
   }
 
   get speciesRegistry(): SpeciesRegistry {
@@ -257,7 +276,7 @@ export class CreatureSystem {
       const g = createInitialGenome(config.baseTemperature, rng, spHue, niche);
       const thermalBias = niche === 0 ? 0.8 : niche === 1 ? -0.8 : 0;
       const plantChannel = niche === 1 ? 'bush' : niche >= 3 ? 'aqua' : 'small';
-      const b = createStarterBrain(g.diet, rng, thermalBias, plantChannel);
+      const b = createStarterBrain(g.diet, rng, thermalBias, plantChannel, niche === 3);
       const sp = this.species.createSpecies(null, g, b, spHue, tick, rng);
       sp.livingCount = 0;
       founderSpeciesIds.push(sp.id);
@@ -363,10 +382,11 @@ export class CreatureSystem {
     this.dietCounts = { herbivores: herbs, omnivores: omnis, carnivores: carns };
   }
 
-  /** Fait avancer toutes les créatures, les interactions et la spéciation d'un tick. */
+  /** Fait avancer toutes les créatures, les interactions, les phéromones et la spéciation d'un tick. */
   update(
     terrain: TerrainData,
     plants: PlantSystem,
+    pheromones: PheromoneGrid,
     rng: SeededRng,
     season: SeasonState,
     config: SimulationConfig,
@@ -692,12 +712,20 @@ export class CreatureSystem {
         bestAquaIdx >= 0 ? 1 - Math.sqrt(bestAquaDistSq) / visionRange : 0;
       inputs[BrainInput.AquaPlantAngle] = bestAquaIdx >= 0 ? bestAquaRelAngle / Math.PI : 0;
 
+      const pheroSample = pheromones.sampleDirection(c.x, c.y, cosA, sinA, g.size * 2.5 + 10);
+      inputs[BrainInput.PheroGreenHere] = pheroSample.greenHere;
+      inputs[BrainInput.PheroGreenGrad] = pheroSample.greenGrad;
+      inputs[BrainInput.PheroRedHere] = pheroSample.redHere;
+      inputs[BrainInput.PheroRedGrad] = pheroSample.redGrad;
+
       evaluateBrain(c.brain, inputs, c.lastHidden, c.lastOutputs);
 
       const turnOut = c.lastOutputs[BrainOutput.Turn];
       const thrustOut = c.lastOutputs[BrainOutput.Thrust];
       const biteOut = c.lastOutputs[BrainOutput.Bite];
       const reproOut = c.lastOutputs[BrainOutput.Reproduce];
+      const emitGreenOut = c.lastOutputs[BrainOutput.EmitGreen];
+      const emitRedOut = c.lastOutputs[BrainOutput.EmitRed];
 
       // 7. Pilotage, pointe de vitesse de chasse et physique terrain
       const agility = 0.21 * (5.0 / g.size);
@@ -832,12 +860,20 @@ export class CreatureSystem {
           : 1;
       const thermalCost = tempGap * 0.000032 * coldRestRelief;
 
-      c.energy -= baseCost + moveCost + visionCost + thermalCost;
+      let pheroEmitCost = 0;
+      const greenEmit = emitGreenOut > 0.55 ? (emitGreenOut - 0.55) * 0.45 : 0;
+      const redEmit = emitRedOut > 0.55 ? (emitRedOut - 0.55) * 0.45 : 0;
+      if (greenEmit > 0 || redEmit > 0) {
+        pheromones.deposit(c.x, c.y, greenEmit, redEmit);
+        pheroEmitCost = (greenEmit + redEmit) * 0.00004;
+      }
 
-      // 10. Reproduction r/K avec mutations et spéciation (grands plus lents à se reproduire)
+      c.energy -= baseCost + moveCost + visionCost + thermalCost + pheroEmitCost;
+
+      // 10. Reproduction hybride r/K : crossover sexué prioritaire si partenaire compatible proche, sinon repli asexué
       const sizeReproScale = 0.75 + Math.pow(g.size / 4.8, 1.45) * 0.55;
-      const reproThreshold = c.maxEnergy * (0.65 + g.diet * 0.06);
-      const fallbackThreshold = c.maxEnergy * (0.75 + g.diet * 0.03);
+      const reproThreshold = c.maxEnergy * (0.62 + g.diet * 0.06);
+      const fallbackThreshold = c.maxEnergy * (0.76 + g.diet * 0.03);
       const cooldownTicks = Math.round((270 + g.diet * 380) * sizeReproScale);
 
       if (
@@ -846,54 +882,121 @@ export class CreatureSystem {
         creatures.length < this.maxCreatures &&
         (reproOut > 0.0 || c.energy >= fallbackThreshold)
       ) {
-        const childEnergy = c.energy * 0.43;
-        c.energy *= 0.52;
-        c.reproCooldown = cooldownTicks;
-        c.offspringCount += 1;
+        // Chercher un partenaire compatible (barrière d'espèce stricte) à proximité
+        let mate: Creature | null = null;
+        let bestMateDistSq = (g.size * 2.6 + 18) * (g.size * 2.6 + 18);
+        const mMinCol = Math.max(0, Math.floor((c.x - 36) / cGridCell));
+        const mMaxCol = Math.min(cGridCols - 1, Math.floor((c.x + 36) / cGridCell));
+        const mMinRow = Math.max(0, Math.floor((c.y - 36) / cGridCell));
+        const mMaxRow = Math.min(cGridRows - 1, Math.floor((c.y + 36) / cGridCell));
 
-        const childGenome = mutateGenome(g, config.mutationRate, config.mutationStrength, rng);
-        const childBrain = mutateBrain(c.brain, config.mutationRate, config.mutationStrength, rng);
-        const childSpeciesId = this.species.registerBirth(
-          c.speciesId,
-          childGenome,
-          childBrain,
-          tick,
-          rng,
-        );
-        const childMaxEnergy = computeMaxEnergy(childGenome.size);
+        for (let row = mMinRow; row <= mMaxRow; row += 1) {
+          const rowOff = row * cGridCols;
+          for (let col = mMinCol; col <= mMaxCol; col += 1) {
+            const bucket = cBuckets[rowOff + col];
+            for (let b = 0; b < bucket.length; b += 1) {
+              const other = creatures[bucket[b]];
+              if (
+                other === c ||
+                other.energy < other.maxEnergy * 0.52 ||
+                other.reproCooldown > 0 ||
+                other.lastOutputs[BrainOutput.Reproduce] <= -0.25
+              ) {
+                continue;
+              }
+              const dx = other.x - c.x;
+              const dy = other.y - c.y;
+              const d2 = dx * dx + dy * dy;
+              if (d2 >= bestMateDistSq) continue;
+              const compatible =
+                other.speciesId === c.speciesId ||
+                genomeDistance(g, other.genome) < SPECIATION_THRESHOLD;
+              if (compatible) {
+                bestMateDistSq = d2;
+                mate = other;
+              }
+            }
+          }
+        }
 
-        const spawnAngle = normalizeAngle(c.angle + Math.PI + rng.range(-0.35, 0.35));
-        const offset = (g.size + childGenome.size) * 0.75;
-        const cx = Math.min(worldW - margin, Math.max(margin, c.x + Math.cos(spawnAngle) * offset));
-        const cy = Math.min(worldH - margin, Math.max(margin, c.y + Math.sin(spawnAngle) * offset));
-        const childHostile = getBiomeLocomotion(
-          getBiomeAt(terrain, cx, cy),
-          childGenome.aquatic,
-          childGenome.optimalTemp,
-        ).hostile;
+        let childEnergy = 0;
+        let childGenome: Genome | null = null;
+        let childBrain: NeuralBrain | null = null;
+        let baseSpeciesId = c.speciesId;
+        let baseGeneration = c.generation;
 
-        creatures.push({
-          id: this.nextId++,
-          x: childHostile ? c.x : cx,
-          y: childHostile ? c.y : cy,
-          angle: rng.range(-Math.PI, Math.PI),
-          speed: 0.3,
-          energy: Math.min(childMaxEnergy, childEnergy),
-          maxEnergy: childMaxEnergy,
-          age: 0,
-          maxAge: computeMaxAge(childGenome.size, rng),
-          swimPhase: rng.range(0, Math.PI * 2),
-          reproCooldown: cooldownTicks,
-          attackCooldown: 12,
-          genome: childGenome,
-          brain: childBrain,
-          speciesId: childSpeciesId,
-          generation: c.generation + 1,
-          offspringCount: 0,
-          lastInputs: new Float32Array(BRAIN_INPUTS),
-          lastHidden: new Float32Array(BRAIN_HIDDEN),
-          lastOutputs: new Float32Array(BRAIN_OUTPUTS),
-        });
+        if (mate) {
+          // Crossover sexué : coût énergétique partagé entre les deux parents
+          const contribA = c.energy * 0.26;
+          const contribB = mate.energy * 0.26;
+          childEnergy = contribA + contribB;
+          c.energy *= 0.7;
+          mate.energy *= 0.7;
+          c.reproCooldown = cooldownTicks;
+          mate.reproCooldown = Math.round(cooldownTicks * 0.9);
+          c.offspringCount += 1;
+          mate.offspringCount += 1;
+
+          childGenome = crossoverGenome(g, mate.genome, config.mutationRate, config.mutationStrength, rng);
+          childBrain = crossoverBrain(c.brain, mate.brain, config.mutationRate, config.mutationStrength, rng);
+          baseSpeciesId = c.energy >= mate.energy ? c.speciesId : mate.speciesId;
+          baseGeneration = Math.max(c.generation, mate.generation);
+          this.sexualBirthCount += 1;
+        } else if (c.energy >= fallbackThreshold) {
+          // Repli asexué d'urgence uniquement pour un individu isolé qui déborde d'énergie
+          childEnergy = c.energy * 0.43;
+          c.energy *= 0.52;
+          c.reproCooldown = cooldownTicks;
+          c.offspringCount += 1;
+
+          childGenome = mutateGenome(g, config.mutationRate, config.mutationStrength, rng);
+          childBrain = mutateBrain(c.brain, config.mutationRate, config.mutationStrength, rng);
+          this.asexualBirthCount += 1;
+        }
+
+        if (childGenome && childBrain) {
+          const childSpeciesId = this.species.registerBirth(
+            baseSpeciesId,
+            childGenome,
+            childBrain,
+            tick,
+            rng,
+          );
+          const childMaxEnergy = computeMaxEnergy(childGenome.size);
+
+          const spawnAngle = normalizeAngle(c.angle + Math.PI + rng.range(-0.35, 0.35));
+          const offset = (g.size + childGenome.size) * 0.75;
+          const cx = Math.min(worldW - margin, Math.max(margin, c.x + Math.cos(spawnAngle) * offset));
+          const cy = Math.min(worldH - margin, Math.max(margin, c.y + Math.sin(spawnAngle) * offset));
+          const childHostile = getBiomeLocomotion(
+            getBiomeAt(terrain, cx, cy),
+            childGenome.aquatic,
+            childGenome.optimalTemp,
+          ).hostile;
+
+          creatures.push({
+            id: this.nextId++,
+            x: childHostile ? c.x : cx,
+            y: childHostile ? c.y : cy,
+            angle: rng.range(-Math.PI, Math.PI),
+            speed: 0.3,
+            energy: Math.min(childMaxEnergy, childEnergy),
+            maxEnergy: childMaxEnergy,
+            age: 0,
+            maxAge: computeMaxAge(childGenome.size, rng),
+            swimPhase: rng.range(0, Math.PI * 2),
+            reproCooldown: cooldownTicks,
+            attackCooldown: 12,
+            genome: childGenome,
+            brain: childBrain,
+            speciesId: childSpeciesId,
+            generation: baseGeneration + 1,
+            offspringCount: 0,
+            lastInputs: new Float32Array(BRAIN_INPUTS),
+            lastHidden: new Float32Array(BRAIN_HIDDEN),
+            lastOutputs: new Float32Array(BRAIN_OUTPUTS),
+          });
+        }
       }
     }
 
@@ -1096,6 +1199,7 @@ export class CreatureSystem {
       items: SerializedCreature[];
       carcasses: SerializedCarcass[];
       species: { nextId: number; items: SerializedSpeciesRecord[] };
+      birthStats?: { sexual: number; asexual: number };
     },
     tick: number,
   ): void {
@@ -1108,6 +1212,8 @@ export class CreatureSystem {
 
     this.species.restore(data.species);
     this.nextId = data.nextId;
+    this.sexualBirthCount = data.birthStats?.sexual ?? 0;
+    this.asexualBirthCount = data.birthStats?.asexual ?? 0;
 
     const toFloat32 = (src: readonly number[] | undefined, len: number): Float32Array => {
       const out = new Float32Array(len);

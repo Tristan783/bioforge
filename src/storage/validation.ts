@@ -1,3 +1,4 @@
+import { BRAIN_HIDDEN, BRAIN_INPUTS, BRAIN_OUTPUTS } from '../engine/brain';
 import {
   DEFAULT_SIMULATION_CONFIG,
   MAP_SIZE_DIMENSIONS,
@@ -135,6 +136,16 @@ export function validateSerializedWorld(raw: unknown): SerializedWorldState {
   ) {
     throw new Error('Historique des courbes manquant ou corrompu.');
   }
+  if (
+    !isRecord(raw.pheromones) ||
+    !isFiniteNumber(raw.pheromones.cols) ||
+    !isFiniteNumber(raw.pheromones.rows) ||
+    !isFiniteNumber(raw.pheromones.cellSize) ||
+    !isNumberArray(raw.pheromones.green) ||
+    !isNumberArray(raw.pheromones.red)
+  ) {
+    throw new Error('Données des phéromones manquantes ou corrompues.');
+  }
 
   // Vérification légère d'intégrité sur un échantillon d'éléments
   for (let i = 0; i < raw.creatures.items.length; i += 1) {
@@ -148,7 +159,9 @@ export function validateSerializedWorld(raw: unknown): SerializedWorldState {
       !isFiniteNumber(c.genome.aquatic) ||
       !isRecord(c.brain) ||
       !isNumberArray(c.brain.wIH) ||
-      !isNumberArray(c.brain.wHO)
+      c.brain.wIH.length !== BRAIN_INPUTS * BRAIN_HIDDEN ||
+      !isNumberArray(c.brain.wHO) ||
+      c.brain.wHO.length !== BRAIN_HIDDEN * BRAIN_OUTPUTS
     ) {
       throw new Error(`Créature #${i + 1} corrompue dans la sauvegarde.`);
     }

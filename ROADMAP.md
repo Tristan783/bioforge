@@ -1,4 +1,4 @@
-# BioForge — Feuille de Route (Steps 0 → 8)
+# BioForge — Feuille de Route (Steps 0 → 9)
 
 Ce document découpe la construction de **BioForge** en étapes progressives. Chaque étape apporte un **résultat concret, visible et testable** avant de passer à la suivante.
 
@@ -152,12 +152,28 @@ Ce document découpe la construction de **BioForge** en étapes progressives. Ch
 
 ---
 
+## Step 9 — Reproduction sexuée (crossover), Phéromones & Colonisation côtière *(Terminé)*
+
+**Objectif :** Permettre aux créatures de combiner leurs gènes par croisement sexué, de communiquer par pistes chimiques (phéromones) et de faciliter naturellement la sortie des eaux en mode Océan.
+
+- [x] **Reproduction sexuée (crossover) hybride avec barrière d'espèce** :
+  - Reproduction sexuée prioritaire dès qu'un partenaire compatible (même espèce ou distance génétique sous le seuil) est proche et prêt à se reproduire : mélange des gènes physiques (`crossoverGenome`) et des poids synaptiques (`crossoverBrain`) + mutations, avec coût énergétique partagé.
+  - Repli asexué d'urgence conservé uniquement si un individu isolé déborde d'énergie (`fallbackThreshold`), avec indicateur `SEX %` en direct dans le HUD et l'Observatoire.
+- [x] **Phéromones (2 signaux libres contrôlés par le cerveau)** :
+  - Grille basse résolution (`PheromoneGrid`) avec diffusion et évaporation douces pour deux canaux chimiques : **Signal A (Vert — piste / ralliement / partenaire)** et **Signal B (Rouge — alarme / danger / territoire)**.
+  - Cerveau étendu à **`22 → 12 → 6`** (+4 entrées de gradient phéromonal, +2 sorties d'émission et 4 neurones cachés libres pour l'émergence), format de sauvegarde **v4** strict.
+  - Calque visuel **« Phéromones »** activable dans `OverlayMenu` et rendu fluide sur Canvas 2D.
+- [x] **Pont côtier (« sortie des eaux »)** :
+  - Plantes de plage (`Beach`) plus fréquentes (`0.28`) et léger câblage exploratoire vers la flore côtière pour favoriser la colonisation terrestre depuis l'océan.
+
+**Critère de validation :** On observe des croisements sexués entre individus compatibles, des traces de phéromones vertes/rouges émerger spontanément avec des réactions collectives visibles, et une véritable sortie des eaux en mode *Océan*.
+
+---
+
 ## Idées post-v1 (Extensions futures)
 
 Conservées pour plus tard (voir section 6 de [SPEC.md](./SPEC.md)) :
-- Phéromones / communication chimique
 - Mémoire récurrente dans les cerveaux
-- Reproduction sexuée (crossover)
 - Pathogènes / maladies
 - Panneau d'événements climatiques (sécheresse, ère glaciaire, météore)
 - Export timelapse

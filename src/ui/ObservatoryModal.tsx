@@ -14,6 +14,8 @@ interface ObservatoryModalProps {
   currentTick: number;
   history: HistoryPoint[];
   species: SpeciesSummary[];
+  sexualBirthCount: number;
+  asexualBirthCount: number;
   onClose: () => void;
 }
 
@@ -378,11 +380,16 @@ export function ObservatoryModal({
   currentTick,
   history,
   species,
+  sexualBirthCount,
+  asexualBirthCount,
   onClose,
 }: ObservatoryModalProps) {
   const [tab, setTab] = useState<ObservatoryTab>('populations');
 
   if (!open) return null;
+
+  const totalBirths = sexualBirthCount + asexualBirthCount;
+  const sexualPct = totalBirths > 0 ? Math.round((sexualBirthCount / totalBirths) * 100) : 0;
 
   const ticks = history.map((h) => h.tick);
   const latest = history[history.length - 1];
@@ -483,6 +490,15 @@ export function ObservatoryModal({
             <span className="rounded-md bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-400">
               An {(currentTick / TICKS_PER_YEAR + 1).toFixed(1)} · {species.length} espèces au total
             </span>
+            {totalBirths > 0 && (
+              <span
+                className="rounded-md bg-pink-500/15 px-2 py-0.5 font-mono text-[11px] text-pink-300 ring-1 ring-pink-500/30"
+                title={`Sexuées : ${sexualBirthCount.toLocaleString('fr-FR')} · Asexuées : ${asexualBirthCount.toLocaleString('fr-FR')}`}
+              >
+                Sexuée {sexualPct}% ({sexualBirthCount.toLocaleString('fr-FR')}/
+                {totalBirths.toLocaleString('fr-FR')})
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-2">

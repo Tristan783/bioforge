@@ -29,7 +29,7 @@ export interface Plant {
 const BIOME_FERTILITY: Record<BiomeId, number> = {
   [BiomeId.DeepWater]: 0.54,
   [BiomeId.ShallowWater]: 0.72,
-  [BiomeId.Beach]: 0.08,
+  [BiomeId.Beach]: 0.28,
   [BiomeId.Desert]: 0.12,
   [BiomeId.Plains]: 0.72,
   [BiomeId.Forest]: 0.92,

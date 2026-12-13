@@ -1,4 +1,4 @@
-import { BarChart3, BatteryCharging, Eye, FolderArchive, Route } from 'lucide-react';
+import { BarChart3, BatteryCharging, Eye, FolderArchive, Route, Sparkles } from 'lucide-react';
 import type { ObservationOverlays, VisionOverlayMode } from '../shared/types';
 
 interface OverlayMenuProps {
@@ -112,6 +112,20 @@ export function OverlayMenu({
         >
           <BatteryCharging className="h-3.5 w-3.5" />
           <span>Énergie</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onChangeOverlays({ ...overlays, pheromones: !overlays.pheromones })}
+          className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium transition ${
+            overlays.pheromones
+              ? 'bg-fuchsia-500/20 text-fuchsia-300 ring-1 ring-fuchsia-500/40'
+              : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+          }`}
+          title="Afficher les traces chimiques de phéromones (vert = piste, rouge = alarme)"
+        >
+          <Sparkles className="h-3.5 w-3.5" />
+          <span>Phéromones</span>
         </button>
       </div>
     </div>

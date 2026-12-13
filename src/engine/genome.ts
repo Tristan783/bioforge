@@ -77,12 +77,12 @@ export function createInitialGenome(
     optimalTemp = baseTemp + rng.range(-2, 2);
     aquatic = rng.range(0.04, 0.16);
   } else if (nicheIndex === 3) {
-    // Herbivore côtier / amphibien (prêt à explorer rivages et haute mer)
+    // Herbivore côtier / amphibien (prêt à explorer rivages et terre côtière)
     size = rng.range(4.1, 5.2);
     maxSpeed = rng.range(0.84, 1.06);
     diet = rng.range(0.04, 0.18);
     optimalTemp = baseTemp + rng.range(-2, 2);
-    aquatic = rng.range(0.66, 0.88);
+    aquatic = rng.range(0.58, 0.76);
   } else if (nicheIndex === 4) {
     // Poisson herbivore pélagique
     size = rng.range(4.4, 5.8);
@@ -158,6 +158,43 @@ export function mutateGenome(
     ),
     hue: (parent.hue + rng.range(-6, 6) + 360) % 360,
   };
+}
+
+/** Combine deux génomes compatibles par crossover génétique puis applique des mutations douces. */
+export function crossoverGenome(
+  a: Genome,
+  b: Genome,
+  rate: number,
+  strength: number,
+  rng: SeededRng,
+): Genome {
+  const mix = (va: number, vb: number): number => {
+    const r = rng.next();
+    if (r < 0.35) return va;
+    if (r < 0.7) return vb;
+    return (va + vb) * 0.5;
+  };
+
+  const aRad = (a.hue * Math.PI) / 180;
+  const bRad = (b.hue * Math.PI) / 180;
+  const avgHue =
+    ((Math.atan2(Math.sin(aRad) + Math.sin(bRad), Math.cos(aRad) + Math.cos(bRad)) * 180) /
+      Math.PI +
+      360) %
+    360;
+
+  const blended: Genome = {
+    size: mix(a.size, b.size),
+    maxSpeed: mix(a.maxSpeed, b.maxSpeed),
+    visionRange: mix(a.visionRange, b.visionRange),
+    visionFov: mix(a.visionFov, b.visionFov),
+    diet: mix(a.diet, b.diet),
+    optimalTemp: mix(a.optimalTemp, b.optimalTemp),
+    aquatic: mix(a.aquatic, b.aquatic),
+    hue: avgHue,
+  };
+
+  return mutateGenome(blended, rate, strength, rng);
 }
 
 /** Calcule une distance génétique normalisée entre deux génomes (utile pour la spéciation). */

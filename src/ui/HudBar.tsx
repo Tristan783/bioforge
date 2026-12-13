@@ -60,6 +60,10 @@ export function HudBar({
   const creatureCount = snapshot?.creatureCount ?? 0;
   const activeSpecies = snapshot?.activeSpeciesCount ?? 0;
   const maxGeneration = snapshot?.maxGeneration ?? 1;
+  const sexualBirths = snapshot?.sexualBirthCount ?? 0;
+  const asexualBirths = snapshot?.asexualBirthCount ?? 0;
+  const totalBirths = sexualBirths + asexualBirths;
+  const sexualPct = totalBirths > 0 ? Math.round((sexualBirths / totalBirths) * 100) : 0;
   const dietCounts = snapshot?.dietCounts ?? { herbivores: 0, omnivores: 0, carnivores: 0 };
   const seasonMeta = season ? SEASON_METADATA[season.season] : SEASON_METADATA.spring;
 
@@ -183,6 +187,15 @@ export function HudBar({
             <span className="text-slate-500">GEN </span>
             <span className="font-semibold text-sky-300">{maxGeneration}</span>
           </div>
+          {totalBirths > 0 && (
+            <div
+              className="hidden lg:block"
+              title={`Naissances sexuées : ${sexualBirths.toLocaleString('fr-FR')} · Asexuées : ${asexualBirths.toLocaleString('fr-FR')}`}
+            >
+              <span className="text-slate-500">SEX </span>
+              <span className="font-semibold text-pink-300">{sexualPct}%</span>
+            </div>
+          )}
           <div>
             <span className="text-slate-500">PLANTES </span>
             <span className="font-semibold text-emerald-300">

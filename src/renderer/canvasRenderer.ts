@@ -48,7 +48,10 @@ export class CanvasRenderer {
     vision: 'selected',
     trails: false,
     energyBars: false,
+    pheromones: false,
   };
+  private pheromoneCanvas: HTMLCanvasElement | null = null;
+  private pheromoneImageData: ImageData | null = null;
 
   // Historique court des positions par ID de créature pour le calque Traces
   private trails = new Map<number, { hue: number; pts: number[] }>();
@@ -361,8 +364,11 @@ export class CanvasRenderer {
       ctx.fillRect(0, 0, worldWidth, worldHeight);
     }
 
-    // 2. Plantes, carcasses, calques et créatures (vue Biomes)
+    // 2. Plantes, phéromones, carcasses, calques et créatures (vue Biomes)
     if (this.viewMode === 'biome' && snap) {
+      if (this.overlays.pheromones && snap.pheromoneBuffer.length > 0) {
+        this.drawPheromones(ctx, snap, worldWidth, worldHeight);
+      }
       if (snap.plantCount > 0) {
         this.drawPlants(ctx, snap);
       }
@@ -500,6 +506,61 @@ export class CanvasRenderer {
       }
       ctx.stroke();
     }
+  }
+
+  private drawPheromones(
+    ctx: CanvasRenderingContext2D,
+    snapshot: SimulationSnapshot,
+    worldWidth: number,
+    worldHeight: number,
+  ): void {
+    const cols = snapshot.pheromoneCols;
+    const rows = snapshot.pheromoneRows;
+    const buf = snapshot.pheromoneBuffer;
+    if (cols <= 0 || rows <= 0 || buf.length < cols * rows * 2) return;
+
+    if (
+      !this.pheromoneCanvas ||
+      this.pheromoneCanvas.width !== cols ||
+      this.pheromoneCanvas.height !== rows
+    ) {
+      this.pheromoneCanvas = document.createElement('canvas');
+      this.pheromoneCanvas.width = cols;
+      this.pheromoneCanvas.height = rows;
+      this.pheromoneImageData = null;
+    }
+
+    const pCtx = this.pheromoneCanvas.getContext('2d');
+    if (!pCtx) return;
+
+    if (!this.pheromoneImageData) {
+      this.pheromoneImageData = pCtx.createImageData(cols, rows);
+    }
+
+    const pixels = this.pheromoneImageData.data;
+    const total = cols * rows;
+    for (let i = 0; i < total; i += 1) {
+      const g = buf[i * 2];
+      const r = buf[i * 2 + 1];
+      const pIdx = i * 4;
+      if (g === 0 && r === 0) {
+        pixels[pIdx] = 0;
+        pixels[pIdx + 1] = 0;
+        pixels[pIdx + 2] = 0;
+        pixels[pIdx + 3] = 0;
+      } else {
+        pixels[pIdx] = Math.min(255, Math.round(r * 0.98 + g * 0.2));
+        pixels[pIdx + 1] = Math.min(255, Math.round(g * 0.85 + r * 0.44));
+        pixels[pIdx + 2] = Math.min(255, Math.round(g * 0.6 + r * 0.52));
+        pixels[pIdx + 3] = Math.min(185, Math.max(g, r));
+      }
+    }
+
+    pCtx.putImageData(this.pheromoneImageData, 0, 0);
+    const prevSmoothing = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(this.pheromoneCanvas, 0, 0, worldWidth, worldHeight);
+    ctx.imageSmoothingEnabled = prevSmoothing;
   }
 
   private drawVisionCones(ctx: CanvasRenderingContext2D, snapshot: SimulationSnapshot): void {

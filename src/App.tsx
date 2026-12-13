@@ -43,6 +43,7 @@ const DEFAULT_OVERLAYS: ObservationOverlays = {
   vision: 'selected',
   trails: false,
   energyBars: false,
+  pheromones: false,
 };
 
 const AUTOSAVE_INTERVAL_MS = 30_000;
@@ -611,7 +612,7 @@ export function App() {
         <div className="h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.8)]" />
         <h1 className="text-sm font-semibold tracking-wide text-slate-100">BioForge</h1>
         <span className="rounded-md border border-slate-700/80 bg-slate-900/80 px-2 py-0.5 font-mono text-[11px] text-slate-400">
-          Step 8 · Océans & Biomes
+          Step 9 · Crossover & Phéromones
         </span>
       </header>
 
@@ -704,6 +705,8 @@ export function App() {
         currentTick={snapshot?.tick ?? 0}
         history={snapshot?.observatoryData?.history ?? []}
         species={snapshot?.observatoryData?.species ?? []}
+        sexualBirthCount={snapshot?.sexualBirthCount ?? 0}
+        asexualBirthCount={snapshot?.asexualBirthCount ?? 0}
         onClose={handleToggleObservatory}
       />
 

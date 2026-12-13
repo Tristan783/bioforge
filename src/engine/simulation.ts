@@ -12,6 +12,7 @@ import {
 } from '../shared/types';
 import { CreatureSystem } from './creatures';
 import { HistoryTracker } from './history';
+import { PheromoneGrid } from './pheromones';
 import { PlantSystem } from './plants';
 import { SeededRng } from './rng';
 import { getSeasonState } from './seasons';
@@ -31,6 +32,7 @@ export class Simulation {
   private terrainData: TerrainData;
   private seasonState: SeasonState;
   private plants: PlantSystem;
+  private pheromones: PheromoneGrid;
   private creatures: CreatureSystem;
   private history = new HistoryTracker();
   private tickCount = 0;
@@ -49,6 +51,7 @@ export class Simulation {
       this.rng,
       this.seasonState,
     );
+    this.pheromones = new PheromoneGrid(this.config.worldWidth, this.config.worldHeight);
     this.creatures = new CreatureSystem(this.terrainData, this.config, this.rng);
     this.heartbeatPhase = this.rng.next() * Math.PI * 2;
     this.recordHistoryPoint(true);
@@ -137,11 +140,13 @@ export class Simulation {
 
     if (this.tickCount % PLANT_UPDATE_INTERVAL === 0) {
       this.plants.update(this.terrainData, this.rng, this.seasonState, PLANT_UPDATE_INTERVAL);
+      this.pheromones.update();
     }
 
     this.creatures.update(
       this.terrainData,
       this.plants,
+      this.pheromones,
       this.rng,
       this.seasonState,
       this.config,
@@ -193,6 +198,7 @@ export class Simulation {
       this.rng,
       this.seasonState,
     );
+    this.pheromones = new PheromoneGrid(this.config.worldWidth, this.config.worldHeight);
     this.creatures = new CreatureSystem(this.terrainData, this.config, this.rng);
     this.history.reset();
     this.recordHistoryPoint(true);
@@ -239,6 +245,11 @@ export class Simulation {
       totalSpeciesCount: this.creatures.totalSpecies,
       maxGeneration: this.creatures.highestGeneration,
       dietCounts: { ...this.creatures.currentDietCounts },
+      sexualBirthCount: this.creatures.sexualBirths,
+      asexualBirthCount: this.creatures.asexualBirths,
+      pheromoneCols: this.pheromones.cols,
+      pheromoneRows: this.pheromones.rows,
+      pheromoneBuffer: headlessActive ? new Uint8Array(0) : this.pheromones.packBuffer(),
       headlessActive,
       advanceRemainingTicks,
       selectedCreature,
@@ -266,6 +277,11 @@ export class Simulation {
       },
       species: creaturesData.species,
       history: this.history.serialize(),
+      pheromones: this.pheromones.serialize(),
+      birthStats: {
+        sexual: this.creatures.sexualBirths,
+        asexual: this.creatures.asexualBirths,
+      },
     };
   }
 
@@ -281,6 +297,8 @@ export class Simulation {
     this.seasonState = getSeasonState(this.tickCount, this.config.seasonIntensity);
 
     this.plants.restore(state.plants, this.terrainData, this.config.mapSize);
+    this.pheromones = new PheromoneGrid(this.config.worldWidth, this.config.worldHeight);
+    this.pheromones.restore(state.pheromones);
     this.creatures.restore(
       this.terrainData,
       this.config,
@@ -289,6 +307,7 @@ export class Simulation {
         items: state.creatures.items,
         carcasses: state.creatures.carcasses,
         species: state.species,
+        birthStats: state.birthStats,
       },
       this.tickCount,
     );

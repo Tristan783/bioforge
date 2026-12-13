@@ -1,12 +1,12 @@
 import type { SerializedBrain } from '../shared/types';
 import type { SeededRng } from './rng';
 
-export const BRAIN_INPUTS = 18;
-export const BRAIN_HIDDEN = 8;
-export const BRAIN_OUTPUTS = 4;
+export const BRAIN_INPUTS = 22;
+export const BRAIN_HIDDEN = 12;
+export const BRAIN_OUTPUTS = 6;
 
 /**
- * Index des 18 entrées sensorielles :
+ * Index des 22 entrées sensorielles :
  * 0: proximité herbe / plante basse [0..1]
  * 1: angle relatif herbe / plante basse [-1..1]
  * 2: proximité proie / carcasse [0..1]
@@ -25,6 +25,10 @@ export const BRAIN_OUTPUTS = 4;
  * 15: angle relatif grand buisson vivace [-1..1]
  * 16: proximité flore aquatique (algue / plancton) [0..1]
  * 17: angle relatif flore aquatique [-1..1]
+ * 18: intensité phéromone verte locale [0..1]
+ * 19: gradient phéromone verte (droite - gauche) [-1..1]
+ * 20: intensité phéromone rouge locale [0..1]
+ * 21: gradient phéromone rouge (droite - gauche) [-1..1]
  */
 export const enum BrainInput {
   PlantProx = 0,
@@ -45,6 +49,10 @@ export const enum BrainInput {
   BushAngle = 15,
   AquaPlantProx = 16,
   AquaPlantAngle = 17,
+  PheroGreenHere = 18,
+  PheroGreenGrad = 19,
+  PheroRedHere = 20,
+  PheroRedGrad = 21,
 }
 
 export const BRAIN_INPUT_LABELS: readonly string[] = [
@@ -66,20 +74,28 @@ export const BRAIN_INPUT_LABELS: readonly string[] = [
   'Buisson (angle)',
   'Algue/Planct. (d)',
   'Algue/Planct. (a)',
+  'Phéro. V (local)',
+  'Phéro. V (dir.)',
+  'Phéro. R (local)',
+  'Phéro. R (dir.)',
 ];
 
 /**
- * Index des 4 sorties motrices :
+ * Index des 6 sorties motrices :
  * 0: rotation [-1..1]
  * 1: accélération / vitesse voulue [0..1]
  * 2: volonté de mordre / manger / attaquer [-1..1]
  * 3: volonté de se reproduire [-1..1]
+ * 4: émission phéromone verte (piste / attraction) [0..1]
+ * 5: émission phéromone rouge (alarme / danger) [0..1]
  */
 export const enum BrainOutput {
   Turn = 0,
   Thrust = 1,
   Bite = 2,
   Reproduce = 3,
+  EmitGreen = 4,
+  EmitRed = 5,
 }
 
 export const BRAIN_OUTPUT_LABELS: readonly string[] = [
@@ -87,6 +103,8 @@ export const BRAIN_OUTPUT_LABELS: readonly string[] = [
   'Vitesse',
   'Mordre / Manger',
   'Reproduction',
+  'Émettre Vert',
+  'Émettre Rouge',
 ];
 
 /**
@@ -118,16 +136,29 @@ export function createStarterBrain(
   rng: SeededRng,
   thermalBias = 0,
   preferredPlantChannel: 'small' | 'bush' | 'aqua' = 'small',
+  coastalBridge = false,
 ): NeuralBrain {
   const wIH = new Float32Array(BRAIN_INPUTS * BRAIN_HIDDEN);
   const bH = new Float32Array(BRAIN_HIDDEN);
   const wHO = new Float32Array(BRAIN_HIDDEN * BRAIN_OUTPUTS);
   const bO = new Float32Array(BRAIN_OUTPUTS);
 
-  for (let i = 0; i < wIH.length; i += 1) wIH[i] = rng.range(-0.22, 0.22);
-  for (let i = 0; i < bH.length; i += 1) bH[i] = rng.range(-0.15, 0.15);
-  for (let i = 0; i < wHO.length; i += 1) wHO[i] = rng.range(-0.22, 0.22);
-  for (let i = 0; i < bO.length; i += 1) bO[i] = rng.range(-0.1, 0.1);
+  for (let h = 0; h < BRAIN_HIDDEN; h += 1) {
+    const scaleIH = h >= 8 ? 0.07 : 0.22;
+    const row = h * BRAIN_INPUTS;
+    for (let inp = 0; inp < BRAIN_INPUTS; inp += 1) {
+      wIH[row + inp] = rng.range(-scaleIH, scaleIH);
+    }
+    bH[h] = h >= 8 ? rng.range(-0.05, 0.05) : rng.range(-0.15, 0.15);
+  }
+  for (let o = 0; o < BRAIN_OUTPUTS; o += 1) {
+    const row = o * BRAIN_HIDDEN;
+    for (let h = 0; h < BRAIN_HIDDEN; h += 1) {
+      const scaleHO = h >= 8 ? 0.07 : 0.22;
+      wHO[row + h] = rng.range(-scaleHO, scaleHO);
+    }
+    bO[o] = rng.range(-0.1, 0.1);
+  }
 
   const setIH = (inp: number, hid: number, val: number) => {
     wIH[hid * BRAIN_INPUTS + inp] = val;
@@ -152,6 +183,9 @@ export function createStarterBrain(
   // Neurone caché 0 : orientation vers la ressource végétale de la niche fondatrice
   const plantAffinity = Math.max(0.25, 1.15 - diet);
   setIH(plantAngleInp, 0, 1.45);
+  if (coastalBridge) {
+    setIH(BrainInput.PlantAngle, 0, 0.55);
+  }
   setHO(0, BrainOutput.Turn, 1.1 * plantAffinity);
 
   // Neurone caché 1 : orientation et poursuite vers viande / carcasse
@@ -185,9 +219,9 @@ export function createStarterBrain(
 
   // Neurone caché 6 : thermotaxie latérale (tourner vers une zone plus chaude/fraîche)
   bH[6] = 0;
-  setIH(BrainInput.TempGradRight, 6, 0.75 * thermalBias + rng.range(-0.2, 0.2));
+  setIH(BrainInput.TempGradRight, 6, 1.25 * thermalBias + rng.range(-0.15, 0.15));
   setIH(BrainInput.TempDiscomfort, 6, -0.45);
-  setHO(6, BrainOutput.Turn, 0.85);
+  setHO(6, BrainOutput.Turn, 1.05);
 
   // Neurone caché 7 : réponse aux gradients avant (température + pente d'altitude)
   bH[7] = 0;
@@ -199,6 +233,8 @@ export function createStarterBrain(
   bO[BrainOutput.Thrust] = 0.25;
   bO[BrainOutput.Bite] = 0.15;
   bO[BrainOutput.Reproduce] = 0.35;
+  bO[BrainOutput.EmitGreen] = -0.35;
+  bO[BrainOutput.EmitRed] = -0.35;
 
   return { wIH, bH, wHO, bO };
 }
@@ -239,6 +275,30 @@ export function mutateBrain(
   return child;
 }
 
+/** Croise les poids synaptiques et biais de deux cerveaux parents puis applique des mutations douces. */
+export function crossoverBrain(
+  a: NeuralBrain,
+  b: NeuralBrain,
+  rate: number,
+  strength: number,
+  rng: SeededRng,
+): NeuralBrain {
+  const child = cloneBrain(a);
+
+  const blendArray = (arrA: Float32Array, arrB: Float32Array, out: Float32Array) => {
+    for (let i = 0; i < out.length; i += 1) {
+      out[i] = rng.next() < 0.5 ? arrA[i] : arrB[i];
+    }
+  };
+
+  blendArray(a.wIH, b.wIH, child.wIH);
+  blendArray(a.bH, b.bH, child.bH);
+  blendArray(a.wHO, b.wHO, child.wHO);
+  blendArray(a.bO, b.bO, child.bO);
+
+  return mutateBrain(child, rate, strength, rng);
+}
+
 /**
  * Évalue le réseau de neurones sans aucune allocation mémoire.
  * `outputs` reçoit : [turn (-1..1), thrust (0..1), bite (-1..1), reproduce (-1..1)].
@@ -269,7 +329,10 @@ export function evaluateBrain(
       sum += wHO[rowOffset + h] * hiddenScratch[h];
     }
     const act = Math.tanh(sum);
-    outputs[o] = o === BrainOutput.Thrust ? (act + 1) * 0.5 : act;
+    outputs[o] =
+      o === BrainOutput.Thrust || o === BrainOutput.EmitGreen || o === BrainOutput.EmitRed
+        ? (act + 1) * 0.5
+        : act;
   }
 }
 
