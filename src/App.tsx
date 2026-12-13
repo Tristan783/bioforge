@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   CloudLightning,
   Crosshair,
+  Keyboard,
   Upload,
   X,
   Zap,
@@ -46,7 +47,6 @@ import { EventsMenu } from './ui/EventsMenu';
 import { HudBar } from './ui/HudBar';
 import { ObservatoryModal } from './ui/ObservatoryModal';
 import { OverlayMenu } from './ui/OverlayMenu';
-import { TerrainProbeBadge } from './ui/TerrainProbeBadge';
 import { WorldCreatorPanel } from './ui/WorldCreatorPanel';
 import { WorldsModal } from './ui/WorldsModal';
 import { SimulationWorkerClient } from './worker/workerClient';
@@ -85,6 +85,7 @@ export function App() {
   const [overlays, setOverlays] = useState<ObservationOverlays>(DEFAULT_OVERLAYS);
   const [observatoryOpen, setObservatoryOpen] = useState(false);
   const [eventsOpen, setEventsOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [meteorTargetMode, setMeteorTargetMode] = useState(false);
 
   const [worldsOpen, setWorldsOpen] = useState(false);
@@ -398,29 +399,45 @@ export function App() {
     rendererRef.current?.setOverlays(next);
   };
 
-  const handleToggleObservatory = () => {
+  const handleToggleObservatory = useCallback(() => {
     setObservatoryOpen((prev) => {
       const next = !prev;
-      if (next) setEventsOpen(false);
+      if (next) {
+        setEventsOpen(false);
+        setShortcutsOpen(false);
+      }
       workerRef.current?.setObservatoryOpen(next);
       return next;
     });
-  };
+  }, []);
 
-  const handleToggleWorlds = () => {
+  const handleToggleWorlds = useCallback(() => {
     setWorldsOpen((prev) => {
       const next = !prev;
       if (next) {
         setEventsOpen(false);
+        setShortcutsOpen(false);
         void refreshSavedWorlds();
       }
       return next;
     });
-  };
+  }, [refreshSavedWorlds]);
 
-  const handleToggleEvents = () => {
-    setEventsOpen((prev) => !prev);
-  };
+  const handleToggleEvents = useCallback(() => {
+    setEventsOpen((prev) => {
+      const next = !prev;
+      if (next) setShortcutsOpen(false);
+      return next;
+    });
+  }, []);
+
+  const handleToggleShortcuts = useCallback(() => {
+    setShortcutsOpen((prev) => {
+      const next = !prev;
+      if (next) setEventsOpen(false);
+      return next;
+    });
+  }, []);
 
   const handleTriggerEvent = (eventType: TriggerableEventType) => {
     workerRef.current?.triggerEvent(eventType);
@@ -459,34 +476,120 @@ export function App() {
     });
   };
 
-  const handleCloseInspector = () => {
+  const handleCloseInspector = useCallback(() => {
     setSelectedId(null);
     setLastInspected(null);
     setFollowSelected(false);
     rendererRef.current?.setSelection(null, false);
     workerRef.current?.selectCreature(null);
-  };
+  }, []);
 
-  const handleTogglePlay = () => {
-    if (!workerRef.current) return;
-    if (snapshot?.running || snapshot?.headlessActive) {
-      workerRef.current.pause();
+  const handleTogglePlay = useCallback(() => {
+    const worker = workerRef.current;
+    const snap = snapshotRef.current;
+    if (!worker) return;
+    if (snap?.running || snap?.headlessActive) {
+      worker.pause();
     } else {
-      workerRef.current.play();
+      worker.play();
     }
-  };
-
-  const handleStep = () => {
-    workerRef.current?.step(1);
-  };
+  }, []);
 
   const handleAdvanceYear = () => {
     workerRef.current?.advanceTicks(TICKS_PER_YEAR);
   };
 
-  const handleSpeedChange = (speed: SimulationSpeed) => {
+  const handleSpeedChange = useCallback((speed: SimulationSpeed) => {
     workerRef.current?.setSpeed(speed);
-  };
+  }, []);
+
+  const handleRecenter = useCallback(() => {
+    rendererRef.current?.recenter();
+  }, []);
+
+  useEffect(() => {
+    const SPEED_KEYS: Record<string, SimulationSpeed> = {
+      '1': 1,
+      '2': 2,
+      '3': 5,
+      '4': 15,
+      '5': 50,
+      '6': 'turbo',
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.key === 'Escape') {
+        if (meteorTargetMode) {
+          setMeteorTargetMode(false);
+          rendererRef.current?.setMeteorTargetMode(false);
+        } else if (shortcutsOpen) {
+          setShortcutsOpen(false);
+        } else if (observatoryOpen) {
+          setObservatoryOpen(false);
+          workerRef.current?.setObservatoryOpen(false);
+        } else if (worldsOpen) {
+          setWorldsOpen(false);
+        } else if (eventsOpen) {
+          setEventsOpen(false);
+        } else if (selectedId !== null) {
+          handleCloseInspector();
+        }
+        return;
+      }
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        handleTogglePlay();
+        return;
+      }
+
+      const nextSpeed = SPEED_KEYS[e.key];
+      if (nextSpeed !== undefined) {
+        handleSpeedChange(nextSpeed);
+        return;
+      }
+
+      const lower = e.key.toLowerCase();
+      if (lower === 'o') {
+        handleToggleObservatory();
+      } else if (lower === 'e') {
+        handleToggleEvents();
+      } else if (lower === 'c') {
+        handleRecenter();
+      } else if (e.key === '?') {
+        handleToggleShortcuts();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    meteorTargetMode,
+    shortcutsOpen,
+    observatoryOpen,
+    worldsOpen,
+    eventsOpen,
+    selectedId,
+    handleCloseInspector,
+    handleTogglePlay,
+    handleSpeedChange,
+    handleToggleObservatory,
+    handleToggleEvents,
+    handleRecenter,
+    handleToggleShortcuts,
+  ]);
 
   const handleResumeNormalSpeed = () => {
     if (snapshot?.advanceRemainingTicks) {
@@ -502,10 +605,6 @@ export function App() {
     setFollowSelected(false);
     rendererRef.current?.setSelection(null, false);
     workerRef.current?.reset();
-  };
-
-  const handleRecenter = () => {
-    rendererRef.current?.recenter();
   };
 
   const handleShareLink = async (): Promise<boolean> => {
@@ -711,13 +810,11 @@ export function App() {
       onDragLeave={handleMainDragLeave}
       onDrop={handleMainDrop}
     >
-      {/* En-tête discret de l'observatoire */}
-      <header className="pointer-events-none fixed left-5 top-4 z-10 flex items-center gap-2.5">
+      {/* En-tête discret */}
+      <header className="pointer-events-none fixed left-4 top-4 z-10 flex items-center gap-2">
         <div className="h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.8)]" />
         <h1 className="text-sm font-semibold tracking-wide text-slate-100">BioForge</h1>
-        <span className="rounded-md border border-slate-700/80 bg-slate-900/80 px-2 py-0.5 font-mono text-[11px] text-slate-400">
-          Step 10 · Climat & Catastrophes
-        </span>
+        <span className="font-mono text-[10px] text-slate-500">v1.0</span>
       </header>
 
       {/* Barre centrale Observatoire + Mondes + Événements + Calques d'observation */}
@@ -726,6 +823,7 @@ export function App() {
         observatoryOpen={observatoryOpen}
         worldsOpen={worldsOpen}
         eventsOpen={eventsOpen}
+        shortcutsOpen={shortcutsOpen}
         activeEventCount={activeEvents.length}
         meteorTargetMode={meteorTargetMode}
         hasAutosave={lastAutosaveAt !== null}
@@ -733,7 +831,45 @@ export function App() {
         onToggleObservatory={handleToggleObservatory}
         onToggleWorlds={handleToggleWorlds}
         onToggleEvents={handleToggleEvents}
+        onToggleShortcuts={handleToggleShortcuts}
       />
+
+      {/* Rappel compact des raccourcis clavier */}
+      {shortcutsOpen && (
+        <section className="fixed left-1/2 top-16 z-30 w-80 max-w-[92vw] -translate-x-1/2 rounded-2xl border border-slate-700/80 bg-slate-900/95 p-4 text-xs text-slate-200 shadow-2xl backdrop-blur-md">
+          <div className="mb-2.5 flex items-center justify-between border-b border-slate-800 pb-2">
+            <div className="flex items-center gap-2">
+              <Keyboard className="h-4 w-4 text-emerald-400" />
+              <h2 className="text-sm font-semibold text-white">Raccourcis clavier</h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShortcutsOpen(false)}
+              className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="space-y-1.5 text-[11px]">
+            {[
+              ['Espace', 'Lecture / Pause'],
+              ['1 – 6', 'Vitesse ×1, ×2, ×5, ×15, ×50, Turbo'],
+              ['O', 'Ouvrir / fermer l’Observatoire'],
+              ['E', 'Ouvrir / fermer Événements'],
+              ['C', 'Recentrer la caméra'],
+              ['?', 'Afficher / masquer cette aide'],
+              ['Échap', 'Annuler viseur / fermer panneau'],
+            ].map(([key, desc]) => (
+              <div key={key} className="flex items-center justify-between gap-3">
+                <span className="text-slate-300">{desc}</span>
+                <kbd className="rounded-md border border-slate-700 bg-slate-950 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
+                  {key}
+                </kbd>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Panneau flottant Événements & Catastrophes */}
       <EventsMenu
@@ -860,9 +996,6 @@ export function App() {
         onShareLink={handleShareLink}
       />
 
-      {/* Badge discret au survol d'une cellule */}
-      <TerrainProbeBadge cell={hoveredCell} />
-
       {/* Inspecteur de créature à droite (au clic sur une créature) */}
       {selectedId !== null && inspectedCreature && (
         <CreatureInspector
@@ -918,8 +1051,8 @@ export function App() {
       <HudBar
         snapshot={snapshot}
         zoom={zoom}
+        hoveredCell={hoveredCell}
         onTogglePlay={handleTogglePlay}
-        onStep={handleStep}
         onAdvanceYear={handleAdvanceYear}
         onSpeedChange={handleSpeedChange}
         onReset={handleReset}

@@ -7,20 +7,25 @@ import {
   RotateCcw,
   Snowflake,
   Sprout,
-  StepForward,
   Sun,
   Zap,
 } from 'lucide-react';
 import { SEASON_METADATA } from '../engine/seasons';
-import type { SeasonId, SimulationSnapshot, SimulationSpeed } from '../shared/types';
+import {
+  BIOME_METADATA,
+  type HoveredCellInfo,
+  type SeasonId,
+  type SimulationSnapshot,
+  type SimulationSpeed,
+} from '../shared/types';
 
 const SPEEDS: SimulationSpeed[] = [1, 2, 5, 15, 50, 'turbo'];
 
 interface HudBarProps {
   snapshot: SimulationSnapshot | null;
   zoom: number;
+  hoveredCell: HoveredCellInfo | null;
   onTogglePlay: () => void;
-  onStep: () => void;
   onAdvanceYear: () => void;
   onSpeedChange: (speed: SimulationSpeed) => void;
   onReset: () => void;
@@ -43,8 +48,8 @@ function SeasonIcon({ season }: { season: SeasonId }) {
 export function HudBar({
   snapshot,
   zoom,
+  hoveredCell,
   onTogglePlay,
-  onStep,
   onAdvanceYear,
   onSpeedChange,
   onReset,
@@ -68,7 +73,7 @@ export function HudBar({
   const seasonMeta = season ? SEASON_METADATA[season.season] : SEASON_METADATA.spring;
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-5 z-10 flex justify-center px-4">
+    <div className="pointer-events-none fixed inset-x-0 bottom-4 z-10 flex justify-center px-4">
       <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-2xl border border-slate-700/70 bg-slate-900/85 px-4 py-2.5 shadow-2xl backdrop-blur-md">
         {/* Contrôles de lecture */}
         <div className="flex items-center gap-1.5">
@@ -76,20 +81,10 @@ export function HudBar({
             type="button"
             onClick={onTogglePlay}
             className="flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-1.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 active:scale-95"
-            title={running || headless ? 'Mettre en pause' : 'Lancer la simulation'}
+            title={running || headless ? 'Mettre en pause (Espace)' : 'Lancer la simulation (Espace)'}
           >
             {running || headless ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
             <span>{running || headless ? 'Pause' : 'Play'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onStep}
-            className="flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-800/80 px-2.5 py-1.5 text-sm text-slate-200 transition hover:bg-slate-700"
-            title="Avancer d'un tick"
-          >
-            <StepForward className="h-4 w-4" />
-            <span>+1</span>
           </button>
 
           <button
@@ -220,11 +215,31 @@ export function HudBar({
           type="button"
           onClick={onRecenter}
           className="ml-1 flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-800/80 px-2.5 py-1.5 text-xs text-slate-300 transition hover:bg-slate-700 hover:text-white"
-          title="Recentrer la caméra sur le monde"
+          title="Recentrer la caméra sur le monde (C)"
         >
           <Crosshair className="h-3.5 w-3.5" />
           <span className="hidden md:inline">Recentrer</span>
         </button>
+
+        {/* Sonde de biome sous le curseur intégrée à droite de la barre */}
+        <div className="hidden min-w-[185px] items-center gap-2 border-l border-slate-700/80 pl-2.5 text-xs xl:flex">
+          {hoveredCell ? (
+            <>
+              <span
+                className="h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-white/30"
+                style={{ backgroundColor: BIOME_METADATA[hoveredCell.biome].hex }}
+              />
+              <span className="truncate font-medium text-slate-100">
+                {BIOME_METADATA[hoveredCell.biome].name}
+              </span>
+              <span className="ml-auto shrink-0 font-mono text-[11px] text-slate-400">
+                {hoveredCell.temperature.toFixed(0)}°C · {Math.round(hoveredCell.elevation * 100)}%
+              </span>
+            </>
+          ) : (
+            <span className="font-mono text-[11px] text-slate-500">Survolez un biome</span>
+          )}
+        </div>
       </div>
     </div>
   );

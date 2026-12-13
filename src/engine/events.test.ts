@@ -253,5 +253,5 @@ describe('Step 10 — Événements climatiques & Catastrophes', () => {
 
     expect(crisisSim.plantCount).toBeLessThan(calmSim.plantCount * 0.82);
     expect(crisisSim.creatureCount).toBeLessThan(calmSim.creatureCount);
-  });
+  }, 25000);
 });

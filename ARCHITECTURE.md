@@ -14,8 +14,9 @@ Il complète [SPEC.md](./SPEC.md) (la vision fonctionnelle) et [ROADMAP.md](./RO
 | **Interface (UI)** | **React 19 + Tailwind CSS** | Permet de construire l'observatoire (boutons de vitesse, inspecteur de créature, graphiques, arbre phylogénétique) proprement et rapidement. |
 | **Outil de build** | **Vite** | Serveur de développement ultra-rapide en local et compilateur pour créer une version partageable (web statique). |
 | **Rendu 2D** | **Canvas 2D natif (HTML5)** | La "toile de dessin" du navigateur. Pas de dépendance lourde, net au zoom, et terrain pré-rendu en cache pour tenir 60 FPS. |
-| **Calculs (×1 → ×50)** | **Web Worker natif** | Un deuxième fil d'exécution en arrière-plan dédié à la simulation : l'écran et les boutons restent fluides même en avance rapide ×50. |
-| **Sauvegarde locale** | **IndexedDB + Export/Import `.bioforge.json`** | Base de données intégrée au navigateur (sauvegarde automatique locale) + fichiers portables pour partager un monde. |
+| **Calculs (×1 → Turbo)** | **Web Worker natif** | Un deuxième fil d'exécution en arrière-plan dédié à la simulation : l'écran et les boutons restent fluides même en avance rapide ×50 ou en mode Turbo headless. |
+| **Cerveaux & Génétique** | **Réseau `22 → 12 → 6` (`tanh`)** | Cerveau léger sans allocation par tick + génome continu, crossover sexué, spéciation et phéromones. |
+| **Sauvegarde locale** | **IndexedDB + Export/Import `.bioforge.json`** | Base de données intégrée au navigateur (sauvegarde automatique locale) + fichiers portables (format v4) pour partager un monde. |
 | **Tests** | **Vitest** | Permet de tester le moteur de simulation directement sans ouvrir de navigateur (notamment le déterminisme RNG). |
 
 ---
@@ -56,56 +57,84 @@ flowchart LR
 
 ```text
 bioforge/
+├── README.md                  # Présentation, guide utilisateur et commandes
 ├── SPEC.md                    # Vision et spécification fonctionnelle
-├── ARCHITECTURE.md            # Ce document (architecture technique)
-├── ROADMAP.md                 # Feuille de route détaillée (Steps 0 à 6)
-├── package.json               # Scripts et dépendances npm
+├── ARCHITECTURE.md            # Ce document (architecture technique v1.0)
+├── ROADMAP.md                 # Feuille de route complète (Steps 0 à 10)
+├── LICENSE                    # Licence MIT
+├── package.json               # Scripts et dépendances npm (v1.0.0)
 ├── tsconfig.json              # Configuration TypeScript stricte
 ├── vite.config.ts             # Configuration Vite + Tailwind + Vitest
 ├── index.html                 # Page HTML racine
+├── public/
+│   └── favicon.svg            # Icône vectorielle BioForge
 └── src/
     ├── main.tsx               # Point d'entrée React
-    ├── App.tsx                # Assemblage plein écran : Canvas + HUD + Worker
-    ├── index.css              # Styles globaux & thème sombre observatoire
+    ├── App.tsx                # Assemblage plein écran : Canvas + HUD + raccourcis + Worker
+    ├── index.css              # Styles globaux, scrollbars et thème sombre observatoire
     │
     ├── shared/                # Contrats partagés entre Thread principal et Worker
-    │   ├── types.ts           # Types de données (Config, Snapshot, etc.)
+    │   ├── types.ts           # Types de données (Config, Snapshot, Événements, Save v4)
     │   └── protocol.ts        # Messages typés échangés (Main <-> Worker)
     │
     ├── engine/                # Moteur de simulation 100 % pur (zéro DOM)
     │   ├── rng.ts             # Générateur pseudo-aléatoire déterministe (Mulberry32)
-    │   ├── simulation.ts      # Orchestrateur de la simulation (tick, état, snapshot)
-    │   └── simulation.test.ts # Tests unitaires headless du moteur
+    │   ├── noise.ts           # Bruit procédural 2D / fBm déterministe
+    │   ├── terrain.ts         # Génération d'îles, cratères et recalcul dynamique des biomes
+    │   ├── biomes.ts          # Courbes de mobilité / coût énergétique par biome (terre & mer)
+    │   ├── seasons.ts         # Horloge annuelle, saisons et amplitude thermique
+    │   ├── plants.ts          # Flore terrestre et aquatique (5 types)
+    │   ├── pheromones.ts      # Grille chimique 2 canaux (piste verte / alarme rouge)
+    │   ├── genome.ts          # Génome continu, mutations et crossover
+    │   ├── brain.ts           # Réseau neuronal 22 -> 12 -> 6 (tanh) et crossover
+    │   ├── species.ts         # Registre phylogénétique et spéciation automatique
+    │   ├── spatialGrid.ts     # Grille spatiale O(1) pour requêtes de voisinage
+    │   ├── creatures.ts       # Physique, métabolisme, prédation, reproduction hybride
+    │   ├── events.ts          # Crises climatiques, marée, tsunamis, météores et aléatoire
+    │   ├── history.ts         # Échantillonnage temporel sous-échantillonné (<= 320 pts)
+    │   ├── simulation.ts      # Orchestrateur complet (step, serialize, loadState)
+    │   └── *.test.ts          # Suites Vitest unitaires & d'intégration déterministe
     │
     ├── worker/                # Exécution en arrière-plan
-    │   ├── sim.worker.ts      # Code exécuté dans le Web Worker
+    │   ├── sim.worker.ts      # Boucle temps réel (×1..×50), mode Turbo et +1 An headless
     │   └── workerClient.ts    # Client typé côté thread principal
     │
     ├── renderer/              # Moteur de rendu Canvas 2D (indépendant de React)
-    │   ├── camera.ts          # Gestion de la caméra (zoom, pan, conversions)
-    │   └── canvasRenderer.ts  # Boucle requestAnimationFrame & dessin 2D
+    │   ├── camera.ts          # Caméra 2D (zoom vers curseur, pan, recentrage)
+    │   ├── terrainLayer.ts    # Cache offscreen du terrain, relief NW->SE et teintes climatiques
+    │   └── canvasRenderer.ts  # Boucle RAF, créatures, phéromones, ondes de choc & tsunamis
     │
     ├── ui/                    # Composants React (interface utilisateur)
-    │   └── HudBar.tsx         # Barre flottante Play/Pause/Vitesse/Zoom
+    │   ├── HudBar.tsx         # Barre flottante Play/Pause, +1 An, vitesses, stats, SEX % & sonde biome
+    │   ├── OverlayMenu.tsx    # Barre supérieure (Observatoire, Mondes, Événements, calques, ?)
+    │   ├── WorldCreatorPanel.tsx  # Panneau de génération de monde, évolution & calques terrain
+    │   ├── CreatureInspector.tsx  # Inspecteur temps réel & visualisation du réseau de neurones
+    │   ├── ObservatoryModal.tsx   # Courbes (avec fenêtre temporelle & marqueurs) + phylogénie
+    │   ├── EventsMenu.tsx     # Déclenchement des crises, tsunamis, météores & mode aléatoire
+    │   └── WorldsModal.tsx    # Sauvegardes IndexedDB, export/import .bioforge.json & partage
     │
-    └── storage/               # Persistance locale (Step 6)
-        └── README.md          # Documentation du futur module IndexedDB + JSON
+    └── storage/               # Persistance locale et partage
+        ├── worldDb.ts         # Stockage IndexedDB (autosave + slots manuels + miniatures)
+        ├── validation.ts      # Validation stricte du format bioforge-world v4
+        ├── fileIO.ts          # Lecture et téléchargement de fichiers .bioforge.json
+        ├── shareUrl.ts        # Encodage/décodage des graines et paramètres dans l'URL
+        └── storage.test.ts    # Tests de persistance et déterminisme JSON
 ```
 
 ---
 
-## 4. Comment fonctionnent les vitesses ×1 à ×50 ?
+## 4. Comment fonctionnent les vitesses ×1 à ×50 et le mode Turbo ?
 
-1. La simulation avance par **pas de temps fixes** appelés **ticks** (ex. `60 ticks/seconde` à vitesse `×1`).
-2. Quand l'utilisateur choisit `×5`, `×15` ou `×50`, le Web Worker exécute plusieurs ticks d'affilée dans une même tranche de calcul.
-3. **Découplage d'affichage** : même si le moteur calcule `3 000 ticks/seconde` en `×50`, le Worker n'envoie un snapshot à l'écran qu'au maximum **~60 fois par seconde** (ou moins en mode headless). Le navigateur ne gaspille donc jamais de temps à dessiner des images invisibles.
+1. La simulation avance par **pas de temps fixes** appelés **ticks** (`60 ticks/seconde` à vitesse `×1`, `7 200 ticks = 1 an`).
+2. Quand l'utilisateur choisit `×5`, `×15` ou `×50`, le Web Worker exécute plusieurs ticks d'affilée dans une même tranche de calcul, et n'envoie un snapshot à l'écran qu'au maximum ~50–60 fois par seconde.
+3. En mode **Turbo** ou lors d'un saut **+1 An**, le moteur passe en mode **headless** (aucun buffer de créatures/plantes/phéromones n'est empaqueté ni dessiné à chaque frame), permettant de parcourir des centaines de générations rapidement.
 
 ---
 
 ## 5. Règles d'or pour faire évoluer BioForge proprement
 
-1. **Jamais de `Math.random()` dans `src/engine/`** : toujours utiliser `rng.next()` pour préserver la reproductibilité d'une graine (Seed).
-2. **Jamais d'état de simulation dans React** : React affiche les données reçues du Worker et envoie des commandes ; la vérité unique vit dans `src/engine/`.
-3. **Terrain mis en cache** : dès le Step 1, le terrain procédural sera dessiné sur un *OffscreenCanvas* (ou canvas mémoire) et copié en une seule opération à chaque frame.
-4. **Indexation spatiale** : dès le Step 3 (créatures), on utilisera une grille spatiale uniforme dans `src/engine/` pour que la recherche de nourriture/voisins reste rapide ($O(1)$ en moyenne) au lieu de comparer chaque créature à toutes les autres ($O(N^2)$).
-5. **Extensibilité** : les futures fonctionnalités hors v1 (phéromones, maladies, catastrophes climatiques, reproduction sexuée) s'ajouteront comme de nouveaux sous-modules dans `src/engine/` sans casser l'architecture existante.
+1. **Jamais de `Math.random()` dans `src/engine/`** : toujours utiliser `SeededRng` pour préserver le déterminisme strict d'une graine (Seed).
+2. **Jamais d'état de simulation dans React** : React affiche les snapshots reçus du Worker et envoie des commandes typées ; la source de vérité vit dans `src/engine/`.
+3. **Terrain mis en cache** : le terrain procédural est rendu sur un canvas mémoire (`terrainLayer.ts`) avec ombrage topographique et mis à jour uniquement lors des changements de saison, d'impact météoritique ou de variation climatique/marée.
+4. **Indexation spatiale** : les recherches de plantes, carcasses et partenaires utilisent des grilles spatiales uniformes (`SpatialGrid`) en temps constant moyen $O(1)$.
+5. **Extensibilité** : les futures extensions post-v1 (mémoire récurrente, pathogènes/maladies, export timelapse) s'ajoutent comme sous-modules purs dans `src/engine/` sans coupler le moteur au DOM.

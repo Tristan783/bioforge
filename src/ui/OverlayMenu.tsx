@@ -4,7 +4,7 @@ import {
   CloudLightning,
   Eye,
   FolderArchive,
-  Route,
+  HelpCircle,
   Sparkles,
 } from 'lucide-react';
 import type { ObservationOverlays, VisionOverlayMode } from '../shared/types';
@@ -14,6 +14,7 @@ interface OverlayMenuProps {
   observatoryOpen: boolean;
   worldsOpen: boolean;
   eventsOpen: boolean;
+  shortcutsOpen: boolean;
   activeEventCount: number;
   meteorTargetMode: boolean;
   hasAutosave: boolean;
@@ -21,6 +22,7 @@ interface OverlayMenuProps {
   onToggleObservatory: () => void;
   onToggleWorlds: () => void;
   onToggleEvents: () => void;
+  onToggleShortcuts: () => void;
 }
 
 const VISION_ORDER: VisionOverlayMode[] = ['off', 'selected', 'all'];
@@ -35,6 +37,7 @@ export function OverlayMenu({
   observatoryOpen,
   worldsOpen,
   eventsOpen,
+  shortcutsOpen,
   activeEventCount,
   meteorTargetMode,
   hasAutosave,
@@ -42,6 +45,7 @@ export function OverlayMenu({
   onToggleObservatory,
   onToggleWorlds,
   onToggleEvents,
+  onToggleShortcuts,
 }: OverlayMenuProps) {
   const cycleVision = () => {
     const idx = VISION_ORDER.indexOf(overlays.vision);
@@ -131,20 +135,6 @@ export function OverlayMenu({
 
         <button
           type="button"
-          onClick={() => onChangeOverlays({ ...overlays, trails: !overlays.trails })}
-          className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium transition ${
-            overlays.trails
-              ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
-              : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
-          }`}
-          title="Afficher les traces de déplacement"
-        >
-          <Route className="h-3.5 w-3.5" />
-          <span>Traces</span>
-        </button>
-
-        <button
-          type="button"
           onClick={() => onChangeOverlays({ ...overlays, energyBars: !overlays.energyBars })}
           className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium transition ${
             overlays.energyBars
@@ -169,6 +159,21 @@ export function OverlayMenu({
         >
           <Sparkles className="h-3.5 w-3.5" />
           <span>Phéromones</span>
+        </button>
+
+        <div className="h-5 w-px bg-slate-700/80" />
+
+        <button
+          type="button"
+          onClick={onToggleShortcuts}
+          className={`flex items-center justify-center rounded-xl p-1.5 text-xs font-medium transition ${
+            shortcutsOpen
+              ? 'bg-slate-700 text-white'
+              : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+          }`}
+          title="Raccourcis clavier (?)"
+        >
+          <HelpCircle className="h-4 w-4" />
         </button>
       </div>
     </div>

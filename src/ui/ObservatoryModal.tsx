@@ -23,11 +23,22 @@ interface ObservatoryModalProps {
 
 interface LineSeries {
   label: string;
+  tooltip?: string;
   color: string;
   dashed?: boolean;
   values: number[];
   displayValue: string;
 }
+
+type TimeWindow = 'all' | '20y' | '5y' | '2y';
+type PhylogenyFilter = 'living' | 'major' | 'all';
+
+const TIME_WINDOWS: { id: TimeWindow; label: string; years: number | null }[] = [
+  { id: 'all', label: 'Tout', years: null },
+  { id: '20y', label: '20 ans', years: 20 },
+  { id: '5y', label: '5 ans', years: 5 },
+  { id: '2y', label: '2 ans', years: 2 },
+];
 
 function MultiLineSvgChart({
   ticks,
@@ -185,16 +196,19 @@ function MultiLineSvgChart({
         })}
       </svg>
 
-      {/* Légende valeurs courantes */}
-      <div className="flex flex-wrap gap-3">
+      {/* Légende valeurs courantes (1 ligne sur grand écran) */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
         {series.map((s) => (
           <div
             key={s.label}
-            className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-950/60 px-2.5 py-1 text-xs"
+            title={s.tooltip ?? s.label}
+            className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/60 px-2.5 py-1.5 text-xs"
           >
-            <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: s.color }} />
-            <span className="text-slate-300">{s.label}</span>
-            <span className="font-mono font-semibold text-white">{s.displayValue}</span>
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: s.color }} />
+              <span className="truncate text-slate-300">{s.label}</span>
+            </div>
+            <span className="shrink-0 font-mono font-semibold text-white">{s.displayValue}</span>
           </div>
         ))}
       </div>
@@ -217,7 +231,7 @@ function MultiLineSvgChart({
   );
 }
 
-const MAJOR_LINEAGE_MIN_BORN = 10;
+const MAJOR_LINEAGE_MIN_BORN = 15;
 
 function PhylogeneticTreeChart({
   species,
@@ -226,7 +240,7 @@ function PhylogeneticTreeChart({
   species: SpeciesSummary[];
   currentTick: number;
 }) {
-  const [showAllSpecies, setShowAllSpecies] = useState(false);
+  const [filter, setFilter] = useState<PhylogenyFilter>('living');
 
   if (species.length === 0) {
     return (
@@ -236,8 +250,11 @@ function PhylogeneticTreeChart({
     );
   }
 
+  const hasLiving = species.some((sp) => sp.livingCount > 0);
+  const effectiveFilter: PhylogenyFilter = filter === 'living' && !hasLiving ? 'major' : filter;
+
   let visibleSpecies = species;
-  if (!showAllSpecies) {
+  if (effectiveFilter !== 'all') {
     const byId = new Map<number, SpeciesSummary>(species.map((sp) => [sp.id, sp]));
     const keepIds = new Set<number>();
 
@@ -250,7 +267,9 @@ function PhylogeneticTreeChart({
     };
 
     for (const sp of species) {
-      if (sp.livingCount > 0 || sp.parentId === null || sp.totalBorn >= MAJOR_LINEAGE_MIN_BORN) {
+      if (effectiveFilter === 'living') {
+        if (sp.livingCount > 0) markWithAncestors(sp);
+      } else if (sp.livingCount > 0 || sp.parentId === null || sp.totalBorn >= MAJOR_LINEAGE_MIN_BORN) {
         markWithAncestors(sp);
       }
     }
@@ -303,34 +322,50 @@ function PhylogeneticTreeChart({
 
   const toX = (t: number) => padL + (Math.min(maxT, Math.max(0, t)) / maxT) * plotW;
   const hiddenCount = species.length - visibleSpecies.length;
+  const livingCount = species.filter((sp) => sp.livingCount > 0).length;
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
         <span>
-          {showAllSpecies
+          {effectiveFilter === 'all'
             ? `Toutes les espèces enregistrées : ${species.length}`
-            : `Lignées majeures affichées : ${visibleSpecies.length} / ${species.length}${
-                hiddenCount > 0 ? ` (${hiddenCount} micro-espèces éphémères masquées)` : ''
-              }`}
+            : effectiveFilter === 'living'
+              ? `Lignées vivantes (${livingCount}) et leurs ancêtres : ${visibleSpecies.length} / ${species.length}`
+              : `Lignées majeures affichées : ${visibleSpecies.length} / ${species.length}${
+                  hiddenCount > 0 ? ` (${hiddenCount} éphémères masquées)` : ''
+                }`}
         </span>
         <div className="flex items-center gap-1 rounded-lg bg-slate-950/80 p-0.5">
+          {hasLiving && (
+            <button
+              type="button"
+              onClick={() => setFilter('living')}
+              className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
+                effectiveFilter === 'living'
+                  ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Vivantes ({livingCount})
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => setShowAllSpecies(false)}
+            onClick={() => setFilter('major')}
             className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
-              !showAllSpecies
+              effectiveFilter === 'major'
                 ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            Lignées majeures
+            Majeures
           </button>
           <button
             type="button"
-            onClick={() => setShowAllSpecies(true)}
+            onClick={() => setFilter('all')}
             className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
-              showAllSpecies
+              effectiveFilter === 'all'
                 ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
@@ -340,7 +375,7 @@ function PhylogeneticTreeChart({
         </div>
       </div>
 
-      <div className="max-h-96 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/70 p-2">
+      <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-2">
         <svg viewBox={`0 0 ${width} ${height}`} className="w-full">
         {/* Repères temporels verticaux */}
         {[0, 0.25, 0.5, 0.75, 1].map((r) => {
@@ -449,50 +484,60 @@ export function ObservatoryModal({
   onClose,
 }: ObservatoryModalProps) {
   const [tab, setTab] = useState<ObservatoryTab>('populations');
+  const [timeWindow, setTimeWindow] = useState<TimeWindow>('all');
 
   if (!open) return null;
 
   const totalBirths = sexualBirthCount + asexualBirthCount;
   const sexualPct = totalBirths > 0 ? Math.round((sexualBirthCount / totalBirths) * 100) : 0;
 
-  const ticks = history.map((h) => h.tick);
-  const latest = history[history.length - 1];
+  const selectedWindow = TIME_WINDOWS.find((w) => w.id === timeWindow);
+  let filteredHistory = history;
+  if (selectedWindow?.years !== null && selectedWindow?.years !== undefined && history.length > 2) {
+    const cutoff = currentTick - selectedWindow.years * TICKS_PER_YEAR;
+    const sliced = history.filter((h) => h.tick >= cutoff);
+    filteredHistory = sliced.length >= 2 ? sliced : history.slice(-Math.min(history.length, 6));
+  }
+
+  const ticks = filteredHistory.map((h) => h.tick);
+  const latest = filteredHistory[filteredHistory.length - 1];
 
   const maxPop = Math.max(
     20,
-    ...history.map((h) => Math.max(h.herbivores, h.omnivores, h.carnivores, h.plants / 10)),
+    ...filteredHistory.map((h) => Math.max(h.herbivores, h.omnivores, h.carnivores, h.plants / 10)),
   );
 
   const populationSeries: LineSeries[] = [
     {
       label: 'Herbivores',
       color: '#34d399',
-      values: history.map((h) => h.herbivores),
+      values: filteredHistory.map((h) => h.herbivores),
       displayValue: String(latest?.herbivores ?? 0),
     },
     {
       label: 'Omnivores',
       color: '#fbbf24',
-      values: history.map((h) => h.omnivores),
+      values: filteredHistory.map((h) => h.omnivores),
       displayValue: String(latest?.omnivores ?? 0),
     },
     {
       label: 'Carnivores',
       color: '#fb7185',
-      values: history.map((h) => h.carnivores),
+      values: filteredHistory.map((h) => h.carnivores),
       displayValue: String(latest?.carnivores ?? 0),
     },
     {
       label: 'Plantes (÷10)',
       color: '#2dd4bf',
       dashed: true,
-      values: history.map((h) => h.plants / 10),
+      values: filteredHistory.map((h) => h.plants / 10),
       displayValue: String(latest?.plants ?? 0),
     },
     {
-      label: 'Espèces actives',
+      label: 'Espèces',
+      tooltip: 'Espèces actives',
       color: '#a78bfa',
-      values: history.map((h) => h.activeSpecies),
+      values: filteredHistory.map((h) => h.activeSpecies),
       displayValue: String(latest?.activeSpecies ?? 0),
     },
   ];
@@ -502,37 +547,42 @@ export function ObservatoryModal({
 
   const geneticsSeries: LineSeries[] = [
     {
-      label: 'Taille moy.',
+      label: 'Taille',
+      tooltip: 'Taille corporelle moyenne',
       color: '#38bdf8',
-      values: history.map((h) => norm(h.avgSize, GENOME_BOUNDS.size[0], GENOME_BOUNDS.size[1])),
+      values: filteredHistory.map((h) => norm(h.avgSize, GENOME_BOUNDS.size[0], GENOME_BOUNDS.size[1])),
       displayValue: (latest?.avgSize ?? 0).toFixed(2),
     },
     {
-      label: 'Vitesse max moy.',
+      label: 'Vitesse',
+      tooltip: 'Vitesse maximale moyenne',
       color: '#fbbf24',
-      values: history.map((h) =>
+      values: filteredHistory.map((h) =>
         norm(h.avgSpeed, GENOME_BOUNDS.maxSpeed[0], GENOME_BOUNDS.maxSpeed[1]),
       ),
       displayValue: (latest?.avgSpeed ?? 0).toFixed(2),
     },
     {
-      label: 'Vision moy.',
+      label: 'Vision',
+      tooltip: 'Portée de vision moyenne',
       color: '#34d399',
-      values: history.map((h) =>
+      values: filteredHistory.map((h) =>
         norm(h.avgVision, GENOME_BOUNDS.visionRange[0], GENOME_BOUNDS.visionRange[1]),
       ),
       displayValue: String(Math.round(latest?.avgVision ?? 0)),
     },
     {
-      label: 'Régime moy. (0=H, 100=C)',
+      label: 'Régime',
+      tooltip: 'Régime moyen (0% = Herbivore, 100% = Carnivore)',
       color: '#fb7185',
-      values: history.map((h) => h.avgDiet * 100),
+      values: filteredHistory.map((h) => h.avgDiet * 100),
       displayValue: `${Math.round((latest?.avgDiet ?? 0) * 100)}%`,
     },
     {
-      label: 'Aquatique moy. (0=Terre, 100=Eau)',
+      label: 'Aquatique',
+      tooltip: 'Adaptation aquatique moyenne (0% = Terre, 100% = Eau)',
       color: '#22d3ee',
-      values: history.map((h) => (h.avgAquatic ?? 0) * 100),
+      values: filteredHistory.map((h) => (h.avgAquatic ?? 0) * 100),
       displayValue: `${Math.round((latest?.avgAquatic ?? 0) * 100)}%`,
     },
   ];
@@ -543,29 +593,40 @@ export function ObservatoryModal({
       onClick={onClose}
     >
       <section
-        className="flex max-h-[84vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700/80 bg-slate-900/95 p-5 text-slate-200 shadow-2xl"
+        className="flex max-h-[86vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700/80 bg-slate-900/95 p-5 text-slate-200 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* En-tête + Onglets */}
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
-          <div className="flex items-center gap-2">
-            <TrendingUp className="h-4 w-4 text-emerald-400" />
-            <h2 className="text-base font-semibold text-white">Observatoire scientifique</h2>
-            <span className="rounded-md bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-400">
-              An {(currentTick / TICKS_PER_YEAR + 1).toFixed(1)} · {species.length} espèces au total
-            </span>
-            {totalBirths > 0 && (
-              <span
-                className="rounded-md bg-pink-500/15 px-2 py-0.5 font-mono text-[11px] text-pink-300 ring-1 ring-pink-500/30"
-                title={`Cumul depuis le début — Sexuées : ${sexualBirthCount.toLocaleString('fr-FR')} · Asexuées : ${asexualBirthCount.toLocaleString('fr-FR')}`}
-              >
-                Sexuée {sexualPct}% ({sexualBirthCount.toLocaleString('fr-FR')}/
-                {totalBirths.toLocaleString('fr-FR')})
+        {/* En-tête propre sur 2 lignes : Titre + Fermer, puis Onglets + Fenêtre temporelle */}
+        <div className="mb-3 space-y-2.5 border-b border-slate-800 pb-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <TrendingUp className="h-4 w-4 text-emerald-400" />
+              <h2 className="text-base font-semibold text-white">Observatoire scientifique</h2>
+              <span className="rounded-md bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-400">
+                An {(currentTick / TICKS_PER_YEAR + 1).toFixed(1)} · {species.length} espèces
               </span>
-            )}
+              {totalBirths > 0 && (
+                <span
+                  className="rounded-md bg-pink-500/15 px-2 py-0.5 font-mono text-[11px] text-pink-300 ring-1 ring-pink-500/30"
+                  title={`Cumul depuis le début — Sexuées : ${sexualBirthCount.toLocaleString('fr-FR')} · Asexuées : ${asexualBirthCount.toLocaleString('fr-FR')}`}
+                >
+                  Sexuée {sexualPct}% ({sexualBirthCount.toLocaleString('fr-FR')}/
+                  {totalBirths.toLocaleString('fr-FR')})
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="shrink-0 rounded-xl p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+              title="Fermer l'Observatoire (Échap)"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1 rounded-xl bg-slate-950/80 p-1 text-xs">
               <button
                 type="button"
@@ -605,19 +666,29 @@ export function ObservatoryModal({
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-xl p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
-              title="Fermer l'Observatoire"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            {tab !== 'phylogeny' && (
+              <div className="flex items-center gap-1 rounded-xl bg-slate-950/80 p-1 text-[11px]">
+                {TIME_WINDOWS.map((w) => (
+                  <button
+                    key={w.id}
+                    type="button"
+                    onClick={() => setTimeWindow(w.id)}
+                    className={`rounded-lg px-2.5 py-1 font-medium transition ${
+                      timeWindow === w.id
+                        ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {w.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Contenu de l'onglet actif */}
-        <div className="overflow-y-auto">
+        {/* Contenu de l'onglet actif (une seule barre de scroll stylisée) */}
+        <div className="overflow-y-auto pr-1">
           {tab === 'populations' && (
             <MultiLineSvgChart
               ticks={ticks}

@@ -92,7 +92,7 @@ export function WorldCreatorPanel({
       <button
         type="button"
         onClick={onToggleOpen}
-        className="fixed left-5 top-14 z-20 flex items-center gap-2 rounded-xl border border-slate-700/70 bg-slate-900/85 px-3 py-2 text-xs font-medium text-slate-200 shadow-lg backdrop-blur-md transition hover:border-emerald-500/50 hover:text-white"
+        className="fixed left-4 top-16 z-20 flex items-center gap-2 rounded-xl border border-slate-700/70 bg-slate-900/85 px-3 py-2 text-xs font-medium text-slate-200 shadow-lg backdrop-blur-md transition hover:border-emerald-500/50 hover:text-white"
         title="Ouvrir le panneau de création du monde"
       >
         <PanelLeftOpen className="h-4 w-4 text-emerald-400" />
@@ -102,7 +102,7 @@ export function WorldCreatorPanel({
   }
 
   return (
-    <aside className="fixed left-5 top-14 z-20 flex max-h-[calc(100vh-120px)] w-76 flex-col overflow-y-auto rounded-2xl border border-slate-700/70 bg-slate-900/88 p-4 text-slate-200 shadow-2xl backdrop-blur-md">
+    <aside className="no-scrollbar fixed bottom-32 left-4 top-16 z-20 flex w-72 flex-col overflow-y-auto rounded-2xl border border-slate-700/70 bg-slate-900/88 p-3.5 text-slate-200 shadow-2xl backdrop-blur-md">
       {/* En-tête du panneau */}
       <div className="mb-3 flex items-center justify-between">
         <div className="flex items-center gap-2">
@@ -120,7 +120,7 @@ export function WorldCreatorPanel({
       </div>
 
       {/* Graine aléatoire (Seed RNG) */}
-      <div className="mb-4">
+      <div className="mb-3">
         <label
           htmlFor="seed-input"
           className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-400"
@@ -163,7 +163,7 @@ export function WorldCreatorPanel({
       </div>
 
       {/* Taille de la carte */}
-      <div className="mb-4">
+      <div className="mb-3">
         <span className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-400">
           Taille de la carte
         </span>
@@ -186,7 +186,7 @@ export function WorldCreatorPanel({
       </div>
 
       {/* Origine de la vie */}
-      <div className="mb-4">
+      <div className="mb-3">
         <span className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-400">
           Origine de la vie
         </span>
@@ -210,7 +210,7 @@ export function WorldCreatorPanel({
       </div>
 
       {/* Curseurs de terrain & climat */}
-      <div className="space-y-3.5 border-t border-slate-800 pt-3.5">
+      <div className="space-y-2.5 border-t border-slate-800 pt-3">
         <div>
           <div className="mb-1 flex justify-between text-xs">
             <span className="text-slate-300">Niveau de la mer</span>
@@ -315,7 +315,7 @@ export function WorldCreatorPanel({
       </div>
 
       {/* Section Évolution */}
-      <div className="mt-4 space-y-3 border-t border-slate-800 pt-3.5">
+      <div className="mt-3 space-y-2.5 border-t border-slate-800 pt-3">
         <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-slate-400">
           <Dna className="h-3.5 w-3.5 text-emerald-400" />
           <span>Évolution</span>

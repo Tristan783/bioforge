@@ -201,7 +201,7 @@ export function CreatureInspector({
   const ageYears = (creature.age / TICKS_PER_YEAR).toFixed(2);
 
   return (
-    <aside className="fixed right-5 top-16 z-20 flex max-h-[calc(100vh-140px)] w-84 flex-col overflow-y-auto rounded-2xl border border-slate-700/70 bg-slate-900/90 p-4 text-slate-200 shadow-2xl backdrop-blur-md">
+    <aside className="no-scrollbar fixed bottom-32 right-4 top-16 z-20 flex w-80 flex-col overflow-y-auto rounded-2xl border border-slate-700/70 bg-slate-900/90 p-3.5 text-slate-200 shadow-2xl backdrop-blur-md">
       {/* En-tête créature & espèce */}
       <div className="mb-3 flex items-start justify-between gap-2">
         <div className="min-w-0">
