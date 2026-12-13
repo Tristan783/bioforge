@@ -21,8 +21,13 @@ describe('CreatureSystem dans Simulation (Step 3)', () => {
     expect(snapA.carcassBuffer).toEqual(snapB.carcassBuffer);
   });
 
-  it('empêche toute créature de pénétrer dans l’eau profonde', () => {
-    const sim = new Simulation({ seed: 'cotes-test', mapSize: 'small', initialCreatures: 60 });
+  it('maintient les espèces terrestres sur terre et les espèces marines dans l’eau via capteurs et physique', () => {
+    const sim = new Simulation({
+      seed: 'cotes-test',
+      mapSize: 'small',
+      initialCreatures: 60,
+      lifeOrigin: 'land',
+    });
 
     for (let i = 0; i < 200; i += 1) {
       sim.step();
@@ -33,14 +38,18 @@ describe('CreatureSystem dans Simulation (Step 3)', () => {
 
     expect(snap.creatureCount).toBeGreaterThan(0);
 
+    let onLandCount = 0;
     for (let i = 0; i < snap.creatureCount; i += 1) {
       const x = snap.creatureBuffer[i * CREATURE_STRIDE];
       const y = snap.creatureBuffer[i * CREATURE_STRIDE + 1];
       const col = Math.min(terrain.cols - 1, Math.max(0, Math.floor(x / terrain.cellSize)));
       const row = Math.min(terrain.rows - 1, Math.max(0, Math.floor(y / terrain.cellSize)));
       const biome = terrain.biomes[row * terrain.cols + col] as BiomeId;
-      expect(biome).not.toBe(BiomeId.DeepWater);
+      if (biome !== BiomeId.DeepWater) {
+        onLandCount += 1;
+      }
     }
+    expect(onLandCount / snap.creatureCount).toBeGreaterThan(0.85);
   });
 
   it('gère l’alimentation, la croissance/reproduction et l’apparition de carcasses en cas de famine', () => {

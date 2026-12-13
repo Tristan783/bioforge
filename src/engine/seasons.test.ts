@@ -28,7 +28,7 @@ describe('getSeasonState (Step 2)', () => {
 });
 
 describe('PlantSystem dans Simulation (Step 2)', () => {
-  it('est 100 % déterministe et ne fait jamais pousser de plantes dans l’eau ou sur la neige', () => {
+  it('est 100 % déterministe et respecte la séparation terre/eau des types de plantes', () => {
     const simA = new Simulation({ seed: 'flore-test', mapSize: 'small' });
     const simB = new Simulation({ seed: 'flore-test', mapSize: 'small' });
 
@@ -44,18 +44,24 @@ describe('PlantSystem dans Simulation (Step 2)', () => {
     expect(snapA.plantCount).toBe(snapB.plantCount);
     expect(snapA.plantBuffer).toEqual(snapB.plantBuffer);
 
-    // Vérifier qu'aucune plante n'est dans l'eau, sur la montagne ou sur la neige
+    // Vérifier que les plantes terrestres (kind <= 2) ne sont pas dans l'eau/montagne/neige
+    // et que les plantes aquatiques (kind >= 3) sont exclusivement dans l'eau
     const terrain = simA.terrain;
     for (let i = 0; i < snapA.plantCount; i += 1) {
       const x = snapA.plantBuffer[i * 4];
       const y = snapA.plantBuffer[i * 4 + 1];
+      const kind = snapA.plantBuffer[i * 4 + 3];
       const col = Math.floor(x / terrain.cellSize);
       const row = Math.floor(y / terrain.cellSize);
       const biome = terrain.biomes[row * terrain.cols + col] as BiomeId;
-      expect(biome).not.toBe(BiomeId.DeepWater);
-      expect(biome).not.toBe(BiomeId.ShallowWater);
-      expect(biome).not.toBe(BiomeId.Mountain);
-      expect(biome).not.toBe(BiomeId.Snow);
+      if (kind >= 3) {
+        expect(biome === BiomeId.DeepWater || biome === BiomeId.ShallowWater).toBe(true);
+      } else {
+        expect(biome).not.toBe(BiomeId.DeepWater);
+        expect(biome).not.toBe(BiomeId.ShallowWater);
+        expect(biome).not.toBe(BiomeId.Mountain);
+        expect(biome).not.toBe(BiomeId.Snow);
+      }
     }
   });
 });

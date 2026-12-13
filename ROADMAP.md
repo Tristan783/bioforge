@@ -129,13 +129,26 @@ Ce document découpe la construction de **BioForge** en étapes progressives. Ch
 
 ---
 
-## Step 8 — Écosystème aquatique & Amphibiens *(Prochaine étape après Step 7)*
+## Step 8 — Écosystème aquatique, Biomes & Amphibiens *(Terminé)*
 
-**Objectif :** Peupler les océans et rivages avec une véritable chaîne alimentaire aquatique et des transitions terre-mer.
+**Objectif :** Peupler les océans et rivages avec une véritable chaîne alimentaire marine, un choix d'origine de la vie (Terre, Mer ou Mixte) et des courbes de mobilité/efficacité réalistes par biome.
 
-- [ ] **Flore aquatique** : algues / plancton qui poussent dans l'eau (moins sensibles aux saisons que les plantes terrestres).
-- [ ] **Trait génétique aquatique** (`0` terrestre ↔ `0.5` amphibien ↔ `1` aquatique) avec compromis naturel nage/marche.
-- [ ] **Faune marine & côtière** : poissons herbivores, amphibiens sur les plages/eaux peu profondes et prédateurs aquatiques.
+- [x] **Origine de la vie configurable** :
+  - Sélecteur dans `WorldCreatorPanel` (et lien de partage URL `?origin=...`) : **Mixte (Terre + Mer)**, **Terre seule**, ou **Océan primitif**.
+- [x] **Zéro mur physique & courbes d'efficacité par biome** :
+  - Suppression du mur physique terre ↔ eau : toute créature peut franchir la côte librement (avec rebond doux sur les 4 bords extérieurs de la carte) + capteur neuronal adaptatif (`Milieu hostile`).
+  - Trait génétique continu `aquatic` (`0.0` terrestre ↔ `0.5` amphibien ↔ `1.0` aquatique) avec avantage net aux spécialistes face aux généralistes amphibiens.
+  - Différenciation par biome via `optimalTemp` : faible écart sur terre tempérée, fort écart dans la **neige / montagne** et le **désert**.
+- [x] **Flore aquatique, 3 canaux plantes & prédateurs marins (« requins »)** :
+  - **Algues côtières (`kind = 3`, eau peu profonde)** et **plancton / varech marin (`kind = 4`, eau profonde)** avec quotas séparés terre/océan, anti-amas O(1) et forte stabilité hivernale.
+  - Cerveau étendu à **18 entrées** séparant **Herbes**, **Buissons vivaces** et **Algues/Plancton**.
+  - Niche prédatrice aquatique véloce (requins) et équilibre fluide en Grande carte (LOD Canvas au dézoom).
+- [x] **Rendu, Inspecteur & Observatoire** :
+  - Silhouette évolutive selon `aquatic` (corps effilé, nageoires pectorales et queue fourchue ondulante).
+  - Fiche d'aisance par biome (Terre, Eau, Neige, Désert) dans `CreatureInspector`.
+  - Courbe `Aquatique moy.` dans l'onglet *Dérive génétique* de `ObservatoryModal` et format de sauvegarde **v3**.
+
+**Critère de validation :** En mode *Océan primitif*, la vie marine prospère (herbivores + requins) et certaines lignées amphibiennes finissent par coloniser les côtes et les terres ; en mode *Mixte*, écosystèmes terrestres et marins coexistent durablement.
 
 ---
 

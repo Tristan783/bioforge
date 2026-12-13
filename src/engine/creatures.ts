@@ -12,6 +12,7 @@ import {
   type SimulationConfig,
   type TerrainData,
 } from '../shared/types';
+import { getBiomeLocomotion } from './biomes';
 import {
   BRAIN_HIDDEN,
   BRAIN_INPUTS,
@@ -64,7 +65,6 @@ export interface Carcass {
 }
 
 const CARCASS_DECAY_PER_TICK = 0.0016;
-const FOUNDER_SPECIES_COUNT = 3;
 
 function normalizeAngle(a: number): number {
   let res = a;
@@ -107,26 +107,33 @@ function computeMaxAge(size: number, rng: SeededRng): number {
 
 /**
  * Rendement nutritionnel selon le type de plante et la taille corporelle.
- * Retourne 0 si la ressource est physiquement inaccessible pour cette taille :
+ * Retourne 0 si la ressource terrestre est physiquement inaccessible pour cette taille :
  * - kind=0 (herbes/baies basses) : réservées aux petits/moyens (size < 6.0)
  * - kind=1 (grands buissons/arbres vivaces) : réservés aux moyens/grands (size >= 4.7)
  * - kind=2 (plantes arides/côtières) : accessibles à toutes les tailles
+ * - kind=3 (algues côtières) & kind=4 (plancton/varech marin) : accessibles à quiconque y accède
  */
-export function computePlantGainFactor(size: number, kind: 0 | 1 | 2): number {
+export function computePlantGainFactor(size: number, kind: 0 | 1 | 2 | 3 | 4): number {
   if (kind === 1) {
     if (size < 4.7) return 0;
     const t = Math.min(1, (size - 4.7) / 1.6);
-    return 0.48 + t * 0.87;
+    return 0.38 + t * 0.66;
   }
   if (kind === 2) {
-    return 0.78;
+    return 0.6;
+  }
+  if (kind === 3) {
+    return 0.58;
+  }
+  if (kind === 4) {
+    return 0.68;
   }
   if (size >= 6.0) return 0;
   if (size <= 4.8) {
-    return 0.68;
+    return 0.52;
   }
   const fade = 1 - (size - 4.8) / 1.2;
-  return 0.24 + fade * 0.44;
+  return 0.18 + fade * 0.34;
 }
 
 /**
@@ -207,39 +214,81 @@ export class CreatureSystem {
     const clampedTarget = Math.min(this.maxCreatures, Math.max(0, targetCount));
     if (clampedTarget <= 0) return;
 
-    const preferredCells: number[] = [];
-    const fallbackCells: number[] = [];
+    const landCells: number[] = [];
+    const fallbackLandCells: number[] = [];
+    const shallowCells: number[] = [];
+    const deepCells: number[] = [];
+
     for (let idx = 0; idx < terrain.biomes.length; idx += 1) {
       const b = terrain.biomes[idx] as BiomeId;
       if (isHabitableLand(b)) {
-        preferredCells.push(idx);
-      } else if (b !== BiomeId.DeepWater) {
-        fallbackCells.push(idx);
+        landCells.push(idx);
+      } else if (b === BiomeId.ShallowWater) {
+        shallowCells.push(idx);
+      } else if (b === BiomeId.DeepWater) {
+        deepCells.push(idx);
+      } else {
+        fallbackLandCells.push(idx);
       }
     }
 
-    const pool = preferredCells.length > 0 ? preferredCells : fallbackCells;
-    if (pool.length === 0) return;
+    const landPool = landCells.length > 0 ? landCells : fallbackLandCells;
+    const waterPool =
+      deepCells.length > 0 || shallowCells.length > 0
+        ? [...shallowCells, ...deepCells]
+        : landPool;
+    const coastalPool = shallowCells.length > 0 ? shallowCells : waterPool;
+    const allCells = landPool.length > 0 ? landPool : waterPool;
+    if (allCells.length === 0) return;
 
-    // Création de 3 espèces fondatrices occupant des niches écologiques distinctes
+    const origin = config.lifeOrigin ?? 'mixed';
+    const niches =
+      origin === 'land'
+        ? [0, 1, 2]
+        : origin === 'ocean'
+          ? [3, 4, 5]
+          : [0, 1, 2, 4, 5];
+
     const baseHue = rng.range(0, 360);
     const founderSpeciesIds: number[] = [];
-    for (let s = 0; s < FOUNDER_SPECIES_COUNT; s += 1) {
-      const spHue = (baseHue + s * 115 + rng.range(-12, 12) + 360) % 360;
-      const g = createInitialGenome(config.baseTemperature, rng, spHue, s);
-      const thermalBias = s === 0 ? 0.8 : s === 1 ? -0.8 : 0;
-      const b = createStarterBrain(g.diet, rng, thermalBias);
+    for (let s = 0; s < niches.length; s += 1) {
+      const niche = niches[s];
+      const spHue = (baseHue + s * (360 / niches.length) + rng.range(-10, 10) + 360) % 360;
+      const g = createInitialGenome(config.baseTemperature, rng, spHue, niche);
+      const thermalBias = niche === 0 ? 0.8 : niche === 1 ? -0.8 : 0;
+      const plantChannel = niche === 1 ? 'bush' : niche >= 3 ? 'aqua' : 'small';
+      const b = createStarterBrain(g.diet, rng, thermalBias, plantChannel);
       const sp = this.species.createSpecies(null, g, b, spHue, tick, rng);
       sp.livingCount = 0;
       founderSpeciesIds.push(sp.id);
     }
 
     for (let i = 0; i < clampedTarget; i += 1) {
-      // ~90 % herbivores (niches chaude et fraîche) et ~10 % prédateurs pour une pyramide trophique réaliste
-      const spIdx = i % 10 === 9 ? 2 : i % 2;
-      const spId = founderSpeciesIds[spIdx];
+      let nicheSlot = 0;
+      if (origin === 'land' || origin === 'ocean') {
+        nicheSlot = i % 10 === 9 ? 2 : i % 2;
+      } else {
+        // Mode mixte : ~60 % sur terre (0, 1, 2), ~40 % en mer (4 herbivore, 5 requin)
+        const isMarine = i % 5 >= 3;
+        if (isMarine) {
+          nicheSlot = i % 15 === 14 ? 4 : 3;
+        } else {
+          nicheSlot = i % 10 === 8 ? 2 : i % 2;
+        }
+      }
+
+      const niche = niches[nicheSlot];
+      const spId = founderSpeciesIds[nicheSlot];
       const sp = this.species.getById(spId)!;
       const targetTemp = sp.founderGenome.optimalTemp;
+      const pool =
+        niche === 3
+          ? coastalPool
+          : niche >= 4
+            ? waterPool
+            : landPool.length > 0
+              ? landPool
+              : waterPool;
 
       // Choisit la meilleure cellule parmi 3 candidates selon le confort thermique de la niche
       let bestCellIdx = pool[Math.floor(rng.next() * pool.length)];
@@ -386,50 +435,47 @@ export class CreatureSystem {
       const halfFov = g.visionFov * 0.5;
       const closeSenseSq = g.size * g.size * 2.2;
 
-      // 2. Perception sensorielle : eau profonde devant soi
+      // 2. Perception sensorielle : bordure du monde ou milieu hostile devant soi
       const lookDist = g.size * 2.6 + 5;
       const cosA = Math.cos(c.angle);
       const sinA = Math.sin(c.angle);
       const aheadX = c.x + cosA * lookDist;
       const aheadY = c.y + sinA * lookDist;
-      const aheadBlocked =
-        aheadX < margin ||
-        aheadX > worldW - margin ||
-        aheadY < margin ||
-        aheadY > worldH - margin ||
-        getBiomeAt(terrain, aheadX, aheadY) === BiomeId.DeepWater;
+      const isHostileAt = (px: number, py: number): boolean => {
+        if (px < margin || px > worldW - margin || py < margin || py > worldH - margin) {
+          return true;
+        }
+        return getBiomeLocomotion(getBiomeAt(terrain, px, py), g.aquatic, g.optimalTemp).hostile;
+      };
+      const aheadBlocked = isHostileAt(aheadX, aheadY);
 
       let waterAlert = 0;
       if (aheadBlocked) {
         const leftA = c.angle - 0.85;
         const rightA = c.angle + 0.85;
-        const lx = c.x + Math.cos(leftA) * lookDist;
-        const ly = c.y + Math.sin(leftA) * lookDist;
-        const rx = c.x + Math.cos(rightA) * lookDist;
-        const ry = c.y + Math.sin(rightA) * lookDist;
-        const leftOk =
-          lx >= margin &&
-          lx <= worldW - margin &&
-          ly >= margin &&
-          ly <= worldH - margin &&
-          getBiomeAt(terrain, lx, ly) !== BiomeId.DeepWater;
-        const rightOk =
-          rx >= margin &&
-          rx <= worldW - margin &&
-          ry >= margin &&
-          ry <= worldH - margin &&
-          getBiomeAt(terrain, rx, ry) !== BiomeId.DeepWater;
+        const leftOk = !isHostileAt(c.x + Math.cos(leftA) * lookDist, c.y + Math.sin(leftA) * lookDist);
+        const rightOk = !isHostileAt(c.x + Math.cos(rightA) * lookDist, c.y + Math.sin(rightA) * lookDist);
 
         if (leftOk && !rightOk) waterAlert = -1;
         else if (rightOk && !leftOk) waterAlert = 1;
         else waterAlert = i % 2 === 0 ? 1 : -1;
       }
 
-      // 3. Perception des plantes (boucle directe sans closure, scorée par rendement/distance)
-      let bestPlantIdx = -1;
-      let bestPlantDistSq = visionSq;
-      let bestPlantScore = 0;
-      let bestPlantRelAngle = 0;
+      // 3. Perception séparée des 3 canaux de plantes (herbes/basses, grands buissons, flore aquatique)
+      let bestSmallIdx = -1;
+      let bestSmallDistSq = visionSq;
+      let bestSmallScore = 0;
+      let bestSmallRelAngle = 0;
+
+      let bestBushIdx = -1;
+      let bestBushDistSq = visionSq;
+      let bestBushScore = 0;
+      let bestBushRelAngle = 0;
+
+      let bestAquaIdx = -1;
+      let bestAquaDistSq = visionSq;
+      let bestAquaScore = 0;
+      let bestAquaRelAngle = 0;
 
       if (g.diet < 0.55 && c.energy < c.maxEnergy * 0.92) {
         const minCol = Math.max(0, Math.floor((c.x - visionRange) / pGridCell));
@@ -457,11 +503,25 @@ export class CreatureSystem {
                 const dist = Math.sqrt(d2);
                 const avail = p.kind === 1 ? p.energy - 0.1 : p.energy;
                 const score = (avail * gainFactor) / (dist + 14);
-                if (score > bestPlantScore) {
-                  bestPlantScore = score;
-                  bestPlantDistSq = d2;
-                  bestPlantIdx = pIdx;
-                  bestPlantRelAngle = rel;
+                if (p.kind === 1) {
+                  if (score > bestBushScore) {
+                    bestBushScore = score;
+                    bestBushDistSq = d2;
+                    bestBushIdx = pIdx;
+                    bestBushRelAngle = rel;
+                  }
+                } else if (p.kind >= 3) {
+                  if (score > bestAquaScore) {
+                    bestAquaScore = score;
+                    bestAquaDistSq = d2;
+                    bestAquaIdx = pIdx;
+                    bestAquaRelAngle = rel;
+                  }
+                } else if (score > bestSmallScore) {
+                  bestSmallScore = score;
+                  bestSmallDistSq = d2;
+                  bestSmallIdx = pIdx;
+                  bestSmallRelAngle = rel;
                 }
               }
             }
@@ -593,11 +653,11 @@ export class CreatureSystem {
       const idxRight = getCellIndexAt(terrain, c.x - sinA * gradProbe, c.y + cosA * gradProbe);
       const idxLeft = getCellIndexAt(terrain, c.x + sinA * gradProbe, c.y - cosA * gradProbe);
 
-      // 6. Évaluation du cerveau neuronal (14 entrées dont photopériode saisonnière)
+      // 6. Évaluation du cerveau neuronal (18 entrées dont 3 canaux plantes et photopériode)
       const inputs = c.lastInputs;
       inputs[BrainInput.PlantProx] =
-        bestPlantIdx >= 0 ? 1 - Math.sqrt(bestPlantDistSq) / visionRange : 0;
-      inputs[BrainInput.PlantAngle] = bestPlantIdx >= 0 ? bestPlantRelAngle / Math.PI : 0;
+        bestSmallIdx >= 0 ? 1 - Math.sqrt(bestSmallDistSq) / visionRange : 0;
+      inputs[BrainInput.PlantAngle] = bestSmallIdx >= 0 ? bestSmallRelAngle / Math.PI : 0;
       inputs[BrainInput.MeatProx] = meatProx;
       inputs[BrainInput.MeatAngle] = meatAngle;
       inputs[BrainInput.DangerProx] = hasDanger
@@ -625,6 +685,12 @@ export class CreatureSystem {
       const seasonRad = season.yearProgress * Math.PI * 2;
       inputs[BrainInput.SeasonSin] = Math.sin(seasonRad);
       inputs[BrainInput.SeasonCos] = Math.cos(seasonRad);
+      inputs[BrainInput.BushProx] =
+        bestBushIdx >= 0 ? 1 - Math.sqrt(bestBushDistSq) / visionRange : 0;
+      inputs[BrainInput.BushAngle] = bestBushIdx >= 0 ? bestBushRelAngle / Math.PI : 0;
+      inputs[BrainInput.AquaPlantProx] =
+        bestAquaIdx >= 0 ? 1 - Math.sqrt(bestAquaDistSq) / visionRange : 0;
+      inputs[BrainInput.AquaPlantAngle] = bestAquaIdx >= 0 ? bestAquaRelAngle / Math.PI : 0;
 
       evaluateBrain(c.brain, inputs, c.lastHidden, c.lastOutputs);
 
@@ -642,15 +708,9 @@ export class CreatureSystem {
       c.angle = normalizeAngle(c.angle);
 
       const currentBiome = terrain.biomes[cellIdx] as BiomeId;
-      let terrainSpeedMult = 1.0;
-      let terrainEnergyMult = 1.0;
-      if (currentBiome === BiomeId.ShallowWater) {
-        terrainSpeedMult = 0.45;
-        terrainEnergyMult = 2.2;
-      } else if (currentBiome === BiomeId.Mountain || currentBiome === BiomeId.Snow) {
-        terrainSpeedMult = 0.58;
-        terrainEnergyMult = 1.75;
-      }
+      const loco = getBiomeLocomotion(currentBiome, g.aquatic, g.optimalTemp);
+      const terrainSpeedMult = loco.speedMult;
+      const terrainEnergyMult = loco.energyMult;
 
       const huntBurst = canHunt && meatProx > 0.1 ? 1.0 + (g.diet - 0.55) * 0.16 : 1.0;
       const fleeBurst = hasDanger ? 1.24 : 1.0;
@@ -658,16 +718,35 @@ export class CreatureSystem {
       const desiredSpeed = g.maxSpeed * speedBurst * (0.03 + 0.97 * thrustOut) * terrainSpeedMult;
       c.speed += (desiredSpeed - c.speed) * 0.3;
 
-      const nx = Math.min(worldW - margin, Math.max(margin, c.x + Math.cos(c.angle) * c.speed));
-      const ny = Math.min(worldH - margin, Math.max(margin, c.y + Math.sin(c.angle) * c.speed));
-
-      if (getBiomeAt(terrain, nx, ny) !== BiomeId.DeepWater) {
-        c.x = nx;
-        c.y = ny;
-      } else {
-        c.angle = normalizeAngle(c.angle + Math.PI * 0.65);
-        c.speed *= 0.25;
+      // Zéro mur physique terre/eau ; rebond doux sur les 4 bordures extérieures de la carte
+      let nextX = c.x + Math.cos(c.angle) * c.speed;
+      let nextY = c.y + Math.sin(c.angle) * c.speed;
+      let bounced = false;
+      let vx = Math.cos(c.angle);
+      let vy = Math.sin(c.angle);
+      if (nextX < margin) {
+        nextX = margin;
+        vx = Math.abs(vx);
+        bounced = true;
+      } else if (nextX > worldW - margin) {
+        nextX = worldW - margin;
+        vx = -Math.abs(vx);
+        bounced = true;
       }
+      if (nextY < margin) {
+        nextY = margin;
+        vy = Math.abs(vy);
+        bounced = true;
+      } else if (nextY > worldH - margin) {
+        nextY = worldH - margin;
+        vy = -Math.abs(vy);
+        bounced = true;
+      }
+      if (bounced) {
+        c.angle = normalizeAngle(Math.atan2(vy, vx));
+      }
+      c.x = nextX;
+      c.y = nextY;
 
       c.swimPhase = (c.swimPhase + (0.08 + c.speed * 0.34)) % (Math.PI * 2);
 
@@ -677,15 +756,30 @@ export class CreatureSystem {
       const plantEfficiency = Math.pow(Math.max(0, 1 - g.diet / 0.55), 1.35) * thermalMatch;
       const meatEfficiency = Math.pow(Math.max(0, (g.diet - 0.2) / 0.8), 1.15);
 
-      // 8a. Plante (uniquement sous le seuil 0.55, avec rendement différencié selon taille et type)
-      if (bestPlantIdx >= 0 && wantsBite && g.diet < 0.55) {
-        const eatRange = g.size + 3.2;
-        if (bestPlantDistSq <= eatRange * eatRange) {
-          const targetPlant = plantList[bestPlantIdx];
+      // 8a. Plante : mange le candidat le plus proche parmi les 3 canaux végétaux à portée
+      if (wantsBite && g.diet < 0.55) {
+        const eatRangeSq = (g.size + 3.2) * (g.size + 3.2);
+        let chosenIdx = -1;
+        let chosenDistSq = eatRangeSq;
+
+        if (bestSmallIdx >= 0 && bestSmallDistSq <= chosenDistSq) {
+          chosenDistSq = bestSmallDistSq;
+          chosenIdx = bestSmallIdx;
+        }
+        if (bestBushIdx >= 0 && bestBushDistSq <= chosenDistSq) {
+          chosenDistSq = bestBushDistSq;
+          chosenIdx = bestBushIdx;
+        }
+        if (bestAquaIdx >= 0 && bestAquaDistSq <= chosenDistSq) {
+          chosenIdx = bestAquaIdx;
+        }
+
+        if (chosenIdx >= 0) {
+          const targetPlant = plantList[chosenIdx];
           const plantKind = targetPlant ? targetPlant.kind : 0;
           const gainFactor = computePlantGainFactor(g.size, plantKind);
           if (gainFactor > 0) {
-            const harvested = plants.consumePlant(bestPlantIdx);
+            const harvested = plants.consumePlant(chosenIdx);
             if (harvested > 0) {
               c.energy = Math.min(c.maxEnergy, c.energy + harvested * gainFactor * plantEfficiency);
             }
@@ -719,16 +813,21 @@ export class CreatureSystem {
         }
       }
 
-      // 9. Métabolisme continu (taille + vitesse + vision + économie au repos + inconfort thermique)
+      // 9. Métabolisme continu (taille + vitesse + vision + milieu + économie au repos + inconfort thermique)
       const sizeFactor = Math.pow(g.size / 4.8, 1.18);
       const speedRatio = Math.min(1, c.speed / Math.max(0.1, g.maxSpeed));
       const restFactor = 0.45 + 0.55 * Math.pow(speedRatio, 0.7);
-      const baseCost = 0.00022 * sizeFactor * (1 + g.diet * 0.85) * restFactor;
-      const moveCost = 0.00044 * c.speed * c.speed * sizeFactor * terrainEnergyMult;
+      const hostileBasePenalty = loco.hostile ? 1 + (terrainEnergyMult - 1) * 0.55 : Math.min(1.05, terrainEnergyMult);
+      const baseCost = 0.00031 * sizeFactor * (1 + g.diet * 0.85) * restFactor * hostileBasePenalty;
+      const moveCost = 0.00052 * c.speed * c.speed * sizeFactor * terrainEnergyMult;
       const visionCost = 0.00003 * (g.visionRange / 72);
-      const tempGap = Math.max(0, Math.abs(localTemp - g.optimalTemp) - 7);
+      const isWaterBiome = currentBiome === BiomeId.DeepWater || currentBiome === BiomeId.ShallowWater;
+      const effectiveLocalTemp = isWaterBiome
+        ? terrain.temperature[cellIdx] + season.temperatureOffset * 0.3
+        : localTemp;
+      const tempGap = Math.max(0, Math.abs(effectiveLocalTemp - g.optimalTemp) - 7);
       const coldRestRelief =
-        localTemp < g.optimalTemp
+        effectiveLocalTemp < g.optimalTemp
           ? 1 - 0.4 * Math.max(0, 1 - speedRatio / 0.35)
           : 1;
       const thermalCost = tempGap * 0.000032 * coldRestRelief;
@@ -767,12 +866,16 @@ export class CreatureSystem {
         const offset = (g.size + childGenome.size) * 0.75;
         const cx = Math.min(worldW - margin, Math.max(margin, c.x + Math.cos(spawnAngle) * offset));
         const cy = Math.min(worldH - margin, Math.max(margin, c.y + Math.sin(spawnAngle) * offset));
-        const childOnDeepWater = getBiomeAt(terrain, cx, cy) === BiomeId.DeepWater;
+        const childHostile = getBiomeLocomotion(
+          getBiomeAt(terrain, cx, cy),
+          childGenome.aquatic,
+          childGenome.optimalTemp,
+        ).hostile;
 
         creatures.push({
           id: this.nextId++,
-          x: childOnDeepWater ? c.x : cx,
-          y: childOnDeepWater ? c.y : cy,
+          x: childHostile ? c.x : cx,
+          y: childHostile ? c.y : cy,
           angle: rng.range(-Math.PI, Math.PI),
           speed: 0.3,
           energy: Math.min(childMaxEnergy, childEnergy),
@@ -861,6 +964,7 @@ export class CreatureSystem {
           visionFov: c.genome.visionFov,
           diet: c.genome.diet,
           optimalTemp: c.genome.optimalTemp,
+          aquatic: c.genome.aquatic,
           inputs: Array.from(c.lastInputs),
           hidden: Array.from(c.lastHidden),
           outputs: Array.from(c.lastOutputs),
@@ -873,33 +977,42 @@ export class CreatureSystem {
   }
 
   /** Calcule les moyennes génétiques de la population vivante pour les courbes d'évolution. */
-  getGeneticAverages(): { avgSize: number; avgSpeed: number; avgVision: number; avgDiet: number } {
+  getGeneticAverages(): {
+    avgSize: number;
+    avgSpeed: number;
+    avgVision: number;
+    avgDiet: number;
+    avgAquatic: number;
+  } {
     const n = this.creatures.length;
     if (n === 0) {
-      return { avgSize: 0, avgSpeed: 0, avgVision: 0, avgDiet: 0 };
+      return { avgSize: 0, avgSpeed: 0, avgVision: 0, avgDiet: 0, avgAquatic: 0 };
     }
     let sumSize = 0;
     let sumSpeed = 0;
     let sumVision = 0;
     let sumDiet = 0;
+    let sumAquatic = 0;
     for (let i = 0; i < n; i += 1) {
       const g = this.creatures[i].genome;
       sumSize += g.size;
       sumSpeed += g.maxSpeed;
       sumVision += g.visionRange;
       sumDiet += g.diet;
+      sumAquatic += g.aquatic;
     }
     return {
       avgSize: sumSize / n,
       avgSpeed: sumSpeed / n,
       avgVision: sumVision / n,
       avgDiet: sumDiet / n,
+      avgAquatic: sumAquatic / n,
     };
   }
 
   /**
    * Empaquette les créatures :
-   * [x, y, angle, size, energyRatio, hue, swimPhase, diet, id, visionRange, visionFov] × N
+   * [x, y, angle, size, energyRatio, hue, swimPhase, diet, id, visionRange, visionFov, aquatic] × N
    */
   packCreatureBuffer(): Float32Array {
     const buf = new Float32Array(this.creatures.length * CREATURE_STRIDE);
@@ -917,6 +1030,7 @@ export class CreatureSystem {
       buf[base + 8] = c.id;
       buf[base + 9] = c.genome.visionRange;
       buf[base + 10] = c.genome.visionFov;
+      buf[base + 11] = c.genome.aquatic;
     }
     return buf;
   }

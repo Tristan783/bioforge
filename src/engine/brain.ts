@@ -1,26 +1,30 @@
 import type { SerializedBrain } from '../shared/types';
 import type { SeededRng } from './rng';
 
-export const BRAIN_INPUTS = 14;
+export const BRAIN_INPUTS = 18;
 export const BRAIN_HIDDEN = 8;
 export const BRAIN_OUTPUTS = 4;
 
 /**
- * Index des 14 entrées sensorielles :
- * 0: proximité plante [0..1]
- * 1: angle relatif plante [-1..1]
+ * Index des 18 entrées sensorielles :
+ * 0: proximité herbe / plante basse [0..1]
+ * 1: angle relatif herbe / plante basse [-1..1]
  * 2: proximité proie / carcasse [0..1]
  * 3: angle relatif proie / carcasse [-1..1]
  * 4: proximité danger / prédateur [0..1]
  * 5: angle relatif danger [-1..1]
  * 6: énergie normalisée [0..1]
- * 7: alerte eau profonde devant [-1..1]
+ * 7: alerte milieu hostile / bordure [-1..1]
  * 8: inconfort thermique local [-1..1] (<0 trop froid, >0 trop chaud)
  * 9: gradient thermique avant [-1..1] (+ = plus chaud devant)
  * 10: gradient thermique latéral [-1..1] (+ = plus chaud à droite)
  * 11: pente d'altitude avant [-1..1] (+ = montée devant, - = descente)
  * 12: signal saisonnier sin (photopériode [-1..1])
  * 13: signal saisonnier cos (photopériode [-1..1])
+ * 14: proximité grand buisson vivace [0..1]
+ * 15: angle relatif grand buisson vivace [-1..1]
+ * 16: proximité flore aquatique (algue / plancton) [0..1]
+ * 17: angle relatif flore aquatique [-1..1]
  */
 export const enum BrainInput {
   PlantProx = 0,
@@ -37,23 +41,31 @@ export const enum BrainInput {
   ElevGradForward = 11,
   SeasonSin = 12,
   SeasonCos = 13,
+  BushProx = 14,
+  BushAngle = 15,
+  AquaPlantProx = 16,
+  AquaPlantAngle = 17,
 }
 
 export const BRAIN_INPUT_LABELS: readonly string[] = [
-  'Plante (dist.)',
-  'Plante (angle)',
+  'Herbe (dist.)',
+  'Herbe (angle)',
   'Proie/Viande (dist.)',
   'Proie/Viande (angle)',
   'Danger (dist.)',
   'Danger (angle)',
   'Énergie',
-  'Alerte eau',
+  'Milieu hostile',
   'Inconfort therm.',
   'Grad. temp. avant',
   'Grad. temp. droite',
   'Pente altitude',
   'Saison (sin)',
   'Saison (cos)',
+  'Buisson (dist.)',
+  'Buisson (angle)',
+  'Algue/Planct. (d)',
+  'Algue/Planct. (a)',
 ];
 
 /**
@@ -105,6 +117,7 @@ export function createStarterBrain(
   diet: number,
   rng: SeededRng,
   thermalBias = 0,
+  preferredPlantChannel: 'small' | 'bush' | 'aqua' = 'small',
 ): NeuralBrain {
   const wIH = new Float32Array(BRAIN_INPUTS * BRAIN_HIDDEN);
   const bH = new Float32Array(BRAIN_HIDDEN);
@@ -123,9 +136,22 @@ export function createStarterBrain(
     wHO[out * BRAIN_HIDDEN + hid] = val;
   };
 
-  // Neurone caché 0 : orientation vers plante
+  const plantProxInp =
+    preferredPlantChannel === 'bush'
+      ? BrainInput.BushProx
+      : preferredPlantChannel === 'aqua'
+        ? BrainInput.AquaPlantProx
+        : BrainInput.PlantProx;
+  const plantAngleInp =
+    preferredPlantChannel === 'bush'
+      ? BrainInput.BushAngle
+      : preferredPlantChannel === 'aqua'
+        ? BrainInput.AquaPlantAngle
+        : BrainInput.PlantAngle;
+
+  // Neurone caché 0 : orientation vers la ressource végétale de la niche fondatrice
   const plantAffinity = Math.max(0.25, 1.15 - diet);
-  setIH(BrainInput.PlantAngle, 0, 1.45);
+  setIH(plantAngleInp, 0, 1.45);
   setHO(0, BrainOutput.Turn, 1.1 * plantAffinity);
 
   // Neurone caché 1 : orientation et poursuite vers viande / carcasse
@@ -140,18 +166,20 @@ export function createStarterBrain(
   setHO(2, BrainOutput.Turn, 1.55);
   setHO(2, BrainOutput.Thrust, 0.85);
 
-  // Neurone caché 3 : évitement de l'eau profonde
+  // Neurone caché 3 : évitement des milieux hostiles / bordures
   setIH(BrainInput.WaterAlert, 3, 2.3);
   setHO(3, BrainOutput.Turn, 1.85);
 
   // Neurone caché 4 : exploration de base
   bH[4] = 0.55;
-  setIH(BrainInput.PlantProx, 4, 0.45);
+  setIH(plantProxInp, 4, 0.45);
   setIH(BrainInput.MeatProx, 4, 0.45);
   setHO(4, BrainOutput.Thrust, 1.1);
 
   // Neurone caché 5 : déclenchement de la morsure
-  setIH(BrainInput.PlantProx, 5, 1.2);
+  setIH(BrainInput.PlantProx, 5, preferredPlantChannel === 'small' ? 1.2 : 0.75);
+  setIH(BrainInput.BushProx, 5, preferredPlantChannel === 'bush' ? 1.2 : 0.75);
+  setIH(BrainInput.AquaPlantProx, 5, preferredPlantChannel === 'aqua' ? 1.2 : 0.75);
   setIH(BrainInput.MeatProx, 5, 1.2);
   setHO(5, BrainOutput.Bite, 1.35);
 

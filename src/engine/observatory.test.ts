@@ -19,6 +19,7 @@ describe('HistoryTracker (Step 5)', () => {
         avgSpeed: 1,
         avgVision: 70,
         avgDiet: 0.2,
+        avgAquatic: 0.25,
       });
     }
 
@@ -46,10 +47,10 @@ describe('Observatoire & Inspection (Step 5)', () => {
     const snapSelected = sim.getSnapshot(false, 1, 0);
     expect(snapSelected.selectedCreature).not.toBeNull();
     expect(snapSelected.selectedCreature?.id).toBe(firstId);
-    expect(snapSelected.selectedCreature?.inputs).toHaveLength(14);
+    expect(snapSelected.selectedCreature?.inputs).toHaveLength(18);
     expect(snapSelected.selectedCreature?.hidden).toHaveLength(8);
     expect(snapSelected.selectedCreature?.outputs).toHaveLength(4);
-    expect(snapSelected.selectedCreature?.wIH).toHaveLength(112);
+    expect(snapSelected.selectedCreature?.wIH).toHaveLength(144);
     expect(snapSelected.selectedCreature?.wHO).toHaveLength(32);
 
     sim.setSelectedCreature(999999);

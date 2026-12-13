@@ -124,6 +124,7 @@ export class Simulation {
         avgSpeed: avgs.avgSpeed,
         avgVision: avgs.avgVision,
         avgDiet: avgs.avgDiet,
+        avgAquatic: avgs.avgAquatic,
       },
       force,
     );
@@ -161,6 +162,7 @@ export class Simulation {
     const needsReset =
       next.seed !== this.config.seed ||
       next.mapSize !== this.config.mapSize ||
+      next.lifeOrigin !== this.config.lifeOrigin ||
       next.seaLevel !== this.config.seaLevel ||
       next.mountainStrength !== this.config.mountainStrength ||
       next.baseTemperature !== this.config.baseTemperature ||

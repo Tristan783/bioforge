@@ -17,6 +17,8 @@ export interface Genome {
   diet: number;
   /** Température optimale de confort en °C [-10 .. 38] */
   optimalTemp: number;
+  /** Adaptation aquatique continue : 0.0 (terrestre) ↔ 0.5 (amphibien) ↔ 1.0 (aquatique) */
+  aquatic: number;
   /** Teinte HSL de la lignée [0 .. 360) */
   hue: number;
 }
@@ -28,6 +30,7 @@ export const GENOME_BOUNDS = {
   visionFov: [0.9, 2.8],
   diet: [0.0, 1.0],
   optimalTemp: [-10, 38],
+  aquatic: [0.0, 1.0],
 } as const;
 
 function clamp(v: number, min: number, max: number): number {
@@ -36,9 +39,12 @@ function clamp(v: number, min: number, max: number): number {
 
 /**
  * Crée un génome initial spécialisé selon la niche fondatrice :
- * - 0 : herbivore de plaine chaude
- * - 1 : herbivore forestier / d'altitude fraîche
- * - 2 : opportuniste agile / proto-prédateur (prêt à rayonner vers les carnivores)
+ * - 0 : petit herbivore agile de plaine chaude (terrestre)
+ * - 1 : grand herbivore forestier / fraîcheur (terrestre)
+ * - 2 : opportuniste agile / prédateur terrestre
+ * - 3 : herbivore côtier / amphibien (adapté aux plages et eaux peu profondes)
+ * - 4 : poisson herbivore pélagique (aquatique)
+ * - 5 : prédateur marin véloce (« requin », aquatique)
  */
 export function createInitialGenome(
   baseTemp: number,
@@ -50,22 +56,47 @@ export function createInitialGenome(
   let maxSpeed = rng.range(0.76, 1.04);
   let diet = rng.range(0.04, 0.2);
   let optimalTemp = baseTemp + rng.range(-3, 3);
+  let aquatic = rng.range(0.02, 0.14);
 
   if (nicheIndex === 0) {
     size = rng.range(3.8, 4.7);
     maxSpeed = rng.range(0.9, 1.12);
     diet = rng.range(0.04, 0.16);
     optimalTemp = baseTemp + 4.5 + rng.range(-1.5, 1.5);
+    aquatic = rng.range(0.02, 0.12);
   } else if (nicheIndex === 1) {
     size = rng.range(5.5, 6.6);
     maxSpeed = rng.range(0.7, 0.92);
     diet = rng.range(0.06, 0.2);
     optimalTemp = baseTemp - 5.5 + rng.range(-1.5, 1.5);
+    aquatic = rng.range(0.02, 0.14);
   } else if (nicheIndex === 2) {
     size = rng.range(4.8, 5.8);
     maxSpeed = rng.range(0.96, 1.14);
     diet = rng.range(0.6, 0.74);
     optimalTemp = baseTemp + rng.range(-2, 2);
+    aquatic = rng.range(0.04, 0.16);
+  } else if (nicheIndex === 3) {
+    // Herbivore côtier / amphibien (prêt à explorer rivages et haute mer)
+    size = rng.range(4.1, 5.2);
+    maxSpeed = rng.range(0.84, 1.06);
+    diet = rng.range(0.04, 0.18);
+    optimalTemp = baseTemp + rng.range(-2, 2);
+    aquatic = rng.range(0.66, 0.88);
+  } else if (nicheIndex === 4) {
+    // Poisson herbivore pélagique
+    size = rng.range(4.4, 5.8);
+    maxSpeed = rng.range(0.88, 1.12);
+    diet = rng.range(0.03, 0.16);
+    optimalTemp = baseTemp - 1.5 + rng.range(-2, 2);
+    aquatic = rng.range(0.9, 0.99);
+  } else if (nicheIndex === 5) {
+    // Prédateur marin véloce (« requin »)
+    size = rng.range(5.2, 6.3);
+    maxSpeed = rng.range(1.04, 1.24);
+    diet = rng.range(0.66, 0.78);
+    optimalTemp = baseTemp - 1 + rng.range(-2, 2);
+    aquatic = rng.range(0.9, 0.99);
   }
 
   return {
@@ -75,6 +106,7 @@ export function createInitialGenome(
     visionFov: rng.range(1.65, 2.35),
     diet,
     optimalTemp: clamp(optimalTemp, GENOME_BOUNDS.optimalTemp[0], GENOME_BOUNDS.optimalTemp[1]),
+    aquatic,
     hue: speciesHue !== undefined ? speciesHue : rng.range(20, 340),
   };
 }
@@ -119,6 +151,11 @@ export function mutateGenome(
       GENOME_BOUNDS.optimalTemp[0],
       GENOME_BOUNDS.optimalTemp[1],
     ),
+    aquatic: mutateTrait(
+      parent.aquatic,
+      GENOME_BOUNDS.aquatic[0],
+      GENOME_BOUNDS.aquatic[1],
+    ),
     hue: (parent.hue + rng.range(-6, 6) + 360) % 360,
   };
 }
@@ -138,6 +175,15 @@ export function genomeDistance(a: Genome, b: Genome): number {
   const dTemp =
     Math.abs(a.optimalTemp - b.optimalTemp) /
     (GENOME_BOUNDS.optimalTemp[1] - GENOME_BOUNDS.optimalTemp[0]);
+  const dAquatic = Math.abs(a.aquatic - b.aquatic);
 
-  return dSize * 0.22 + dSpeed * 0.16 + dVision * 0.12 + dFov * 0.08 + dDiet * 0.28 + dTemp * 0.14;
+  return (
+    dSize * 0.18 +
+    dSpeed * 0.13 +
+    dVision * 0.09 +
+    dFov * 0.06 +
+    dDiet * 0.2 +
+    dTemp * 0.1 +
+    dAquatic * 0.24
+  );
 }

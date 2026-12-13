@@ -61,6 +61,9 @@ describe('Persistance & Déterminisme Step 6', () => {
       validateSerializedWorld({ format: 'bioforge-world', formatVersion: 1 }),
     ).toThrow(/Version de sauvegarde non supportée/);
     expect(() =>
+      validateSerializedWorld({ format: 'bioforge-world', formatVersion: 2 }),
+    ).toThrow(/Version de sauvegarde non supportée/);
+    expect(() =>
       validateSerializedWorld({ format: 'bioforge-world', formatVersion: 99 }),
     ).toThrow(/Version de sauvegarde non supportée/);
 
@@ -79,6 +82,7 @@ describe('Persistance & Déterminisme Step 6', () => {
       ...DEFAULT_SIMULATION_CONFIG,
       seed: 'galapagos & corail #7',
       mapSize: 'large' as const,
+      lifeOrigin: 'ocean' as const,
       seaLevel: 0.51,
       mountainStrength: 1.45,
       baseTemperature: 22,
@@ -95,6 +99,7 @@ describe('Persistance & Déterminisme Step 6', () => {
     expect(decoded).toEqual({
       seed: 'galapagos & corail #7',
       mapSize: 'large',
+      lifeOrigin: 'ocean',
       seaLevel: 0.51,
       mountainStrength: 1.45,
       baseTemperature: 22,

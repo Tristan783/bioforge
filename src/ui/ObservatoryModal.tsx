@@ -458,6 +458,12 @@ export function ObservatoryModal({
       values: history.map((h) => h.avgDiet * 100),
       displayValue: `${Math.round((latest?.avgDiet ?? 0) * 100)}%`,
     },
+    {
+      label: 'Aquatique moy. (0=Terre, 100=Eau)',
+      color: '#22d3ee',
+      values: history.map((h) => (h.avgAquatic ?? 0) * 100),
+      displayValue: `${Math.round((latest?.avgAquatic ?? 0) * 100)}%`,
+    },
   ];
 
   return (

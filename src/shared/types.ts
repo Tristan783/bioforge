@@ -28,6 +28,7 @@ export interface InspectedCreatureDetail {
   visionFov: number;
   diet: number;
   optimalTemp: number;
+  aquatic: number;
   inputs: number[];
   hidden: number[];
   outputs: number[];
@@ -46,6 +47,7 @@ export interface HistoryPoint {
   avgSpeed: number;
   avgVision: number;
   avgDiet: number;
+  avgAquatic: number;
 }
 
 export interface SpeciesSummary {
@@ -61,6 +63,8 @@ export interface SpeciesSummary {
 }
 
 export type MapSizePreset = 'small' | 'medium' | 'large';
+
+export type LifeOrigin = 'mixed' | 'land' | 'ocean';
 
 export type TerrainViewMode = 'biome' | 'elevation' | 'temperature' | 'humidity';
 
@@ -88,28 +92,30 @@ export const MAP_SIZE_DIMENSIONS: Record<
     maxCreatures: number;
   }
 > = {
-  small: { cols: 240, rows: 150, cellSize: 4, label: 'Petite', maxPlants: 750, maxCreatures: 350 },
+  small: { cols: 240, rows: 150, cellSize: 4, label: 'Petite', maxPlants: 460, maxCreatures: 200 },
   medium: {
     cols: 360,
     rows: 225,
     cellSize: 4,
     label: 'Moyenne',
-    maxPlants: 1300,
-    maxCreatures: 600,
+    maxPlants: 780,
+    maxCreatures: 320,
   },
   large: {
     cols: 480,
     rows: 300,
     cellSize: 4,
     label: 'Grande',
-    maxPlants: 2000,
-    maxCreatures: 900,
+    maxPlants: 1150,
+    maxCreatures: 450,
   },
 };
 
 export interface SimulationConfig {
   seed: string;
   mapSize: MapSizePreset;
+  /** Origine de la vie au démarrage : mixte (terre+mer), terre seule ou océan primitif */
+  lifeOrigin: LifeOrigin;
   /** Niveau de la mer dans [0.25 .. 0.65] */
   seaLevel: number;
   /** Intensité du relief / montagnes dans [0.5 .. 1.8] */
@@ -249,7 +255,7 @@ export interface SimulationSnapshot {
   /** Buffer plat : [x, y, energy, kind] × plantCount (4 floats par plante) */
   plantBuffer: Float32Array;
   creatureCount: number;
-  /** Buffer plat : [x, y, angle, size, energyRatio, hue, swimPhase, diet, id, visionRange, visionFov] × creatureCount */
+  /** Buffer plat : [x, y, angle, size, energyRatio, hue, swimPhase, diet, id, visionRange, visionFov, aquatic] × creatureCount */
   creatureBuffer: Float32Array;
   carcassCount: number;
   /** Buffer plat : [x, y, decayRatio] × carcassCount */
@@ -284,6 +290,7 @@ export function resolveConfigDimensions(
 export const DEFAULT_SIMULATION_CONFIG: SimulationConfig = {
   seed: 'bioforge-alpha',
   mapSize: 'medium',
+  lifeOrigin: 'mixed',
   seaLevel: 0.42,
   mountainStrength: 1.0,
   baseTemperature: 16,
@@ -300,10 +307,10 @@ export const DEFAULT_SIMULATION_CONFIG: SimulationConfig = {
 export const BASE_TICKS_PER_SECOND = 60;
 export const TICKS_PER_YEAR = 7200; // 2 minutes par année à ×1 (30 s par saison)
 export const PLANT_STRIDE = 4; // [x, y, energy, kind]
-export const CREATURE_STRIDE = 11; // [x, y, angle, size, energyRatio, hue, swimPhase, diet, id, visionRange, visionFov]
+export const CREATURE_STRIDE = 12; // [x, y, angle, size, energyRatio, hue, swimPhase, diet, id, visionRange, visionFov, aquatic]
 export const CARCASS_STRIDE = 3; // [x, y, decayRatio]
 
-export const SAVE_FORMAT_VERSION = 2 as const;
+export const SAVE_FORMAT_VERSION = 3 as const;
 
 export interface SerializedBrain {
   wIH: number[];
@@ -319,6 +326,7 @@ export interface SerializedGenome {
   visionFov: number;
   diet: number;
   optimalTemp: number;
+  aquatic: number;
   hue: number;
 }
 
@@ -330,7 +338,7 @@ export interface SerializedPlant {
   energy: number;
   age: number;
   maxAge: number;
-  kind: 0 | 1 | 2;
+  kind: 0 | 1 | 2 | 3 | 4;
   seedCooldown: number;
 }
 

@@ -1,4 +1,5 @@
 import { Brain, Crosshair, X } from 'lucide-react';
+import { getHabitatProfile } from '../engine/biomes';
 import {
   BRAIN_HIDDEN,
   BRAIN_INPUTS,
@@ -26,6 +27,16 @@ function getDietBadge(diet: number): { label: string; className: string } {
   return { label: 'Carnivore', className: 'bg-rose-500/20 text-rose-300 ring-rose-500/40' };
 }
 
+function getHabitatBadge(aquatic: number): { label: string; className: string } {
+  if (aquatic >= 0.65) {
+    return { label: 'Aquatique', className: 'bg-cyan-500/20 text-cyan-300 ring-cyan-500/40' };
+  }
+  if (aquatic >= 0.35) {
+    return { label: 'Amphibien', className: 'bg-teal-500/20 text-teal-300 ring-teal-500/40' };
+  }
+  return { label: 'Terrestre', className: 'bg-slate-700/50 text-slate-300 ring-slate-600/60' };
+}
+
 function activationColor(value: number): string {
   const clamped = Math.max(-1, Math.min(1, value));
   if (clamped >= 0) {
@@ -38,22 +49,22 @@ function activationColor(value: number): string {
 
 function NeuralNetworkSvg({ creature }: { creature: InspectedCreatureDetail }) {
   const width = 304;
-  const height = 282;
+  const height = 344;
   const xIn = 104;
   const xHid = 186;
   const xOut = 252;
 
   const inPos = Array.from({ length: BRAIN_INPUTS }, (_, i) => ({
     x: xIn,
-    y: 16 + i * 19,
+    y: 14 + i * 18.2,
   }));
   const hidPos = Array.from({ length: BRAIN_HIDDEN }, (_, h) => ({
     x: xHid,
-    y: 34 + h * 30,
+    y: 48 + h * 34,
   }));
   const outPos = Array.from({ length: BRAIN_OUTPUTS }, (_, o) => ({
     x: xOut,
-    y: 58 + o * 54,
+    y: 72 + o * 64,
   }));
 
   return (
@@ -184,6 +195,8 @@ export function CreatureInspector({
   onClose,
 }: CreatureInspectorProps) {
   const dietBadge = getDietBadge(creature.diet);
+  const habitatBadge = getHabitatBadge(creature.aquatic);
+  const habitatProfile = getHabitatProfile(creature.aquatic, creature.optimalTemp);
   const energyPct = Math.round(Math.max(0, Math.min(1, creature.energy / creature.maxEnergy)) * 100);
   const ageYears = (creature.age / TICKS_PER_YEAR).toFixed(2);
 
@@ -240,12 +253,17 @@ export function CreatureInspector({
         </div>
       </div>
 
-      {/* Régime & Énergie */}
+      {/* Régime, Milieu & Énergie */}
       <div className="mb-3 space-y-2 rounded-xl border border-slate-800 bg-slate-950/55 p-2.5">
-        <div className="flex items-center justify-between text-xs">
-          <span className={`rounded-md px-2 py-0.5 text-[11px] font-medium ring-1 ${dietBadge.className}`}>
-            {dietBadge.label} ({Math.round(creature.diet * 100)}%)
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className={`rounded-md px-2 py-0.5 text-[11px] font-medium ring-1 ${dietBadge.className}`}>
+              {dietBadge.label} ({Math.round(creature.diet * 100)}%)
+            </span>
+            <span className={`rounded-md px-2 py-0.5 text-[11px] font-medium ring-1 ${habitatBadge.className}`}>
+              {habitatBadge.label} ({Math.round(creature.aquatic * 100)}%)
+            </span>
+          </div>
           <span className="font-mono text-[11px] text-slate-300">
             Énergie {energyPct}%
           </span>
@@ -284,12 +302,36 @@ export function CreatureInspector({
         </div>
       </div>
 
+      {/* Mobilité & efficacité énergétique par biome */}
+      <div className="mb-3 rounded-xl border border-slate-800 bg-slate-950/45 p-2">
+        <span className="mb-1.5 block text-[10px] font-medium uppercase tracking-wider text-slate-400">
+          Aisance par biome (vitesse / effic.)
+        </span>
+        <div className="grid grid-cols-2 gap-1 font-mono text-[10.5px]">
+          {habitatProfile.map((entry) => (
+            <div
+              key={entry.label}
+              className={`flex items-center justify-between rounded-md px-2 py-1 ${
+                entry.hostile ? 'bg-rose-950/40 text-rose-300' : 'bg-slate-900/70 text-slate-200'
+              }`}
+            >
+              <span className="text-slate-400">{entry.label}</span>
+              <span>
+                {entry.speedPct}% · {entry.efficiencyPct}%
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+
       {/* Réseau de neurones en direct */}
       <div className="border-t border-slate-800 pt-3">
         <div className="mb-1.5 flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-slate-400">
             <Brain className="h-3.5 w-3.5 text-emerald-400" />
-            <span>Cerveau (12 → 8 → 4)</span>
+            <span>
+              Cerveau ({BRAIN_INPUTS} → {BRAIN_HIDDEN} → {BRAIN_OUTPUTS})
+            </span>
           </div>
           <span className="text-[10px] text-slate-500">+ vert · − rose</span>
         </div>

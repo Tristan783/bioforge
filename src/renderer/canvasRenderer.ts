@@ -399,14 +399,15 @@ export class CanvasRenderer {
     const count = snapshot.plantCount;
     const isAutumn = snapshot.season.season === 'autumn';
     const isWinter = snapshot.season.season === 'winter';
+    const showShadows = this.camera.zoom >= 0.85;
+    const showCores = this.camera.zoom >= 0.65;
 
     const fillColors = isWinter
-      ? ['#6f9f6c', '#3d695b', '#738d58']
+      ? ['#6f9f6c', '#3d695b', '#738d58', '#0f766e', '#0891b2']
       : isAutumn
-        ? ['#9eb84c', '#c98838', '#869952']
-        : ['#5cd16b', '#1f8a4c', '#7ea858'];
+        ? ['#9eb84c', '#c98838', '#869952', '#14b8a6', '#06b6d4']
+        : ['#5cd16b', '#1f8a4c', '#7ea858', '#2dd4bf', '#22d3ee'];
     const berryColor = isWinter ? '#93c5fd' : isAutumn ? '#f59e0b' : '#f472b6';
-    const coreColor = isAutumn ? '#f6d57a' : '#bef264';
 
     for (let i = 0; i < count; i += 1) {
       const base = i * PLANT_STRIDE;
@@ -418,26 +419,38 @@ export class CanvasRenderer {
       const radius =
         kind === 1
           ? 1.75 + energy * 2.4
-          : kind === 2
-            ? 1.3 + energy * 1.8
-            : 1.2 + energy * 1.7;
+          : kind === 4
+            ? 1.15 + energy * 1.65
+            : kind === 3
+              ? 1.35 + energy * 1.9
+              : kind === 2
+                ? 1.3 + energy * 1.8
+                : 1.2 + energy * 1.7;
 
-      ctx.fillStyle = 'rgba(10, 20, 14, 0.28)';
-      ctx.beginPath();
-      ctx.arc(x + 0.7, y + 0.8, radius, 0, Math.PI * 2);
-      ctx.fill();
+      if (showShadows) {
+        ctx.fillStyle = kind >= 3 ? 'rgba(6, 24, 38, 0.32)' : 'rgba(10, 20, 14, 0.28)';
+        ctx.beginPath();
+        ctx.arc(x + 0.7, y + 0.8, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       ctx.fillStyle = kind === 1 && energy < 0.28 ? '#3e4c44' : (fillColors[kind] ?? fillColors[0]);
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, Math.PI * 2);
       ctx.fill();
 
-      if (kind === 1 && energy > 0.52) {
+      if (showCores && kind === 1 && energy > 0.52) {
         ctx.fillStyle = berryColor;
         ctx.beginPath();
         ctx.arc(x + radius * 0.25, y - radius * 0.22, radius * 0.3, 0, Math.PI * 2);
         ctx.fill();
-      } else if (kind !== 1 && energy > 0.72) {
+      } else if (showCores && kind >= 3 && energy > 0.58) {
+        ctx.fillStyle = kind === 4 ? '#a5f3fc' : '#99f6e4';
+        ctx.beginPath();
+        ctx.arc(x - radius * 0.15, y - radius * 0.15, radius * 0.34, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (showCores && kind !== 1 && energy > 0.72) {
+        const coreColor = isAutumn ? '#f6d57a' : '#bef264';
         ctx.fillStyle = coreColor;
         ctx.beginPath();
         ctx.arc(x - radius * 0.2, y - radius * 0.2, radius * 0.36, 0, Math.PI * 2);
@@ -529,6 +542,8 @@ export class CanvasRenderer {
   private drawCreatures(ctx: CanvasRenderingContext2D, snapshot: SimulationSnapshot): void {
     const buf = snapshot.creatureBuffer;
     const count = snapshot.creatureCount;
+    const zoom = this.camera.zoom;
+    const showDetails = zoom >= 0.7;
 
     for (let i = 0; i < count; i += 1) {
       const base = i * CREATURE_STRIDE;
@@ -540,22 +555,51 @@ export class CanvasRenderer {
       const hue = Math.round(buf[base + 5]);
       const swimPhase = buf[base + 6];
       const diet = buf[base + 7];
+      const aquatic = buf[base + 11] ?? 0;
 
-      const wag = Math.sin(swimPhase) * size * 0.42;
+      const wag = Math.sin(swimPhase) * size * (0.42 + aquatic * 0.24);
       const dietSlim = 1 - diet * 0.2;
-      const widthScale = (0.62 + Math.min(0.24, energyRatio * 0.22)) * dietSlim;
-      const rx = size * (1.12 + diet * 0.14);
+      const aquaSlim = 1 - aquatic * 0.16;
+      const widthScale = (0.62 + Math.min(0.24, energyRatio * 0.22)) * dietSlim * aquaSlim;
+      const rx = size * (1.12 + diet * 0.14 + aquatic * 0.22);
       const ry = size * widthScale;
 
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(angle);
 
-      // Ombre douce au sol
-      ctx.fillStyle = 'rgba(6, 10, 16, 0.34)';
-      ctx.beginPath();
-      ctx.ellipse(0.6, 1.1, rx, ry, 0, 0, Math.PI * 2);
-      ctx.fill();
+      // Ombre douce au sol / fond marin (masquée en dézoom fort)
+      if (showDetails) {
+        ctx.fillStyle = 'rgba(6, 10, 16, 0.34)';
+        ctx.beginPath();
+        ctx.ellipse(0.6, 1.1, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Nageoires pectorales latérales pour les nageurs & amphibiens
+      if (aquatic >= 0.3) {
+        const finSpan = ry * (0.75 + aquatic * 0.75);
+        const finLen = rx * (0.38 + aquatic * 0.22);
+        ctx.fillStyle = `hsl(${hue}, 66%, 44%)`;
+        ctx.strokeStyle = `hsl(${hue}, 74%, 26%)`;
+        ctx.lineWidth = 0.65;
+
+        ctx.beginPath();
+        ctx.moveTo(rx * 0.22, -ry * 0.75);
+        ctx.quadraticCurveTo(-rx * 0.05, -ry - finSpan, -finLen, -ry * 0.95);
+        ctx.lineTo(-rx * 0.22, -ry * 0.62);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(rx * 0.22, ry * 0.75);
+        ctx.quadraticCurveTo(-rx * 0.05, ry + finSpan, -finLen, ry * 0.95);
+        ctx.lineTo(-rx * 0.22, ry * 0.62);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
 
       // Mandibules / crocs à l'avant pour les omnivores et carnivores
       if (diet >= 0.38) {
@@ -584,14 +628,32 @@ export class CanvasRenderer {
         ctx.stroke();
       }
 
-      // Petite queue / nageoire ondulante
-      ctx.strokeStyle = `hsl(${hue}, 62%, 44%)`;
-      ctx.lineWidth = Math.max(1.2, size * 0.26);
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-rx * 0.8, 0);
-      ctx.quadraticCurveTo(-rx * 1.35, wag * 0.6, -rx * 1.75, wag);
-      ctx.stroke();
+      // Queue / nageoire caudale ondulante (fourchue pour les espèces aquatiques)
+      if (aquatic >= 0.48) {
+        const tailBaseX = -rx * 0.86;
+        const tailTipX = -rx * (1.75 + aquatic * 0.25);
+        const forkSpread = ry * (0.55 + aquatic * 0.45);
+        ctx.fillStyle = `hsl(${hue}, 64%, 46%)`;
+        ctx.strokeStyle = `hsl(${hue}, 74%, 26%)`;
+        ctx.lineWidth = 0.65;
+        ctx.beginPath();
+        ctx.moveTo(tailBaseX, -ry * 0.22);
+        ctx.lineTo(tailTipX, wag - forkSpread);
+        ctx.lineTo(-rx * 1.38, wag);
+        ctx.lineTo(tailTipX, wag + forkSpread);
+        ctx.lineTo(tailBaseX, ry * 0.22);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = `hsl(${hue}, 62%, 44%)`;
+        ctx.lineWidth = Math.max(1.2, size * 0.26);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-rx * 0.8, 0);
+        ctx.quadraticCurveTo(-rx * 1.35, wag * 0.6, -rx * 1.75, wag);
+        ctx.stroke();
+      }
 
       // Corps en goutte / ovale organique
       ctx.fillStyle = `hsl(${hue}, 70%, 54%)`;

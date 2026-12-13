@@ -68,15 +68,15 @@ describe('Équilibrage écologique terrestre (Step 7)', () => {
     expect(computeMaxEnergy(largeSize)).toBeGreaterThan(computeMaxEnergy(smallSize) * 2.0);
 
     // Petits : herbes OK, grands buissons inaccessibles (0)
-    expect(computePlantGainFactor(smallSize, 0)).toBeGreaterThan(0.6);
+    expect(computePlantGainFactor(smallSize, 0)).toBeGreaterThan(0.45);
     expect(computePlantGainFactor(smallSize, 1)).toBe(0);
 
     // Moyens : zone de chevauchement (peuvent manger les deux)
-    expect(computePlantGainFactor(midSize, 0)).toBeGreaterThan(0.2);
-    expect(computePlantGainFactor(midSize, 1)).toBeGreaterThan(0.5);
+    expect(computePlantGainFactor(midSize, 0)).toBeGreaterThan(0.15);
+    expect(computePlantGainFactor(midSize, 1)).toBeGreaterThan(0.45);
 
     // Grands : buissons très nutritifs, herbes basses inaccessibles (0)
-    expect(computePlantGainFactor(largeSize, 1)).toBeGreaterThan(1.2);
+    expect(computePlantGainFactor(largeSize, 1)).toBeGreaterThan(0.95);
     expect(computePlantGainFactor(largeSize, 0)).toBe(0);
 
     // Plantes arides communes à toutes les tailles

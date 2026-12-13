@@ -3,6 +3,7 @@ import {
   MAP_SIZE_DIMENSIONS,
   SAVE_FORMAT_VERSION,
   resolveConfigDimensions,
+  type LifeOrigin,
   type MapSizePreset,
   type SerializedWorldState,
   type SimulationConfig,
@@ -24,6 +25,10 @@ function isMapSize(val: unknown): val is MapSizePreset {
   return typeof val === 'string' && val in MAP_SIZE_DIMENSIONS;
 }
 
+function isLifeOrigin(val: unknown): val is LifeOrigin {
+  return val === 'mixed' || val === 'land' || val === 'ocean';
+}
+
 function validateConfig(raw: unknown): SimulationConfig {
   if (!isRecord(raw)) {
     throw new Error('Configuration du monde manquante ou invalide.');
@@ -33,6 +38,9 @@ function validateConfig(raw: unknown): SimulationConfig {
   }
   if (!isMapSize(raw.mapSize)) {
     throw new Error('Taille de carte invalide dans le fichier.');
+  }
+  if (!isLifeOrigin(raw.lifeOrigin)) {
+    throw new Error('Origine de la vie invalide dans le fichier.');
   }
 
   const numericKeys: (keyof SimulationConfig)[] = [
@@ -60,6 +68,7 @@ function validateConfig(raw: unknown): SimulationConfig {
     {
       seed: raw.seed,
       mapSize: raw.mapSize,
+      lifeOrigin: raw.lifeOrigin,
       seaLevel: raw.seaLevel as number,
       mountainStrength: raw.mountainStrength as number,
       baseTemperature: raw.baseTemperature as number,
@@ -136,6 +145,7 @@ export function validateSerializedWorld(raw: unknown): SerializedWorldState {
       !isFiniteNumber(c.x) ||
       !isFiniteNumber(c.y) ||
       !isRecord(c.genome) ||
+      !isFiniteNumber(c.genome.aquatic) ||
       !isRecord(c.brain) ||
       !isNumberArray(c.brain.wIH) ||
       !isNumberArray(c.brain.wHO)

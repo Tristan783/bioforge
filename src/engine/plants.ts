@@ -18,14 +18,17 @@ export interface Plant {
   energy: number;
   age: number;
   maxAge: number;
-  /** 0 = herbe/fleur de plaine, 1 = buisson/baies forestières, 2 = plante aride */
-  kind: 0 | 1 | 2;
+  /**
+   * 0 = herbe/fleur de plaine, 1 = buisson/baies forestières (vivace),
+   * 2 = plante aride, 3 = algue côtière (eau peu profonde), 4 = plancton/varech (eau profonde)
+   */
+  kind: 0 | 1 | 2 | 3 | 4;
   seedCooldown: number;
 }
 
 const BIOME_FERTILITY: Record<BiomeId, number> = {
-  [BiomeId.DeepWater]: 0,
-  [BiomeId.ShallowWater]: 0,
+  [BiomeId.DeepWater]: 0.54,
+  [BiomeId.ShallowWater]: 0.72,
   [BiomeId.Beach]: 0.08,
   [BiomeId.Desert]: 0.12,
   [BiomeId.Plains]: 0.72,
@@ -35,10 +38,16 @@ const BIOME_FERTILITY: Record<BiomeId, number> = {
   [BiomeId.Snow]: 0,
 };
 
-function getPlantKindForBiome(biome: BiomeId): 0 | 1 | 2 {
+function getPlantKindForBiome(biome: BiomeId): 0 | 1 | 2 | 3 | 4 {
+  if (biome === BiomeId.DeepWater) return 4;
+  if (biome === BiomeId.ShallowWater) return 3;
   if (biome === BiomeId.Forest || biome === BiomeId.DenseForest) return 1;
   if (biome === BiomeId.Desert || biome === BiomeId.Beach) return 2;
   return 0;
+}
+
+function isAquaticKind(kind: 0 | 1 | 2 | 3 | 4): boolean {
+  return kind === 3 || kind === 4;
 }
 
 /**
@@ -70,8 +79,49 @@ export class PlantSystem {
     const biome = terrain.biomes[cellIdx] as BiomeId;
     const base = BIOME_FERTILITY[biome];
     if (base <= 0) return 0;
+    if (biome === BiomeId.DeepWater || biome === BiomeId.ShallowWater) {
+      return base;
+    }
     const humidity = terrain.humidity[cellIdx];
     return base * (0.42 + 0.58 * humidity);
+  }
+
+  private countByHabitat(): { landCount: number; waterCount: number } {
+    let landCount = 0;
+    let waterCount = 0;
+    for (let i = 0; i < this.plants.length; i += 1) {
+      if (isAquaticKind(this.plants[i].kind)) {
+        waterCount += 1;
+      } else {
+        landCount += 1;
+      }
+    }
+    return { landCount, waterCount };
+  }
+
+  private hasDenseNeighbors(
+    terrain: TerrainData,
+    col: number,
+    row: number,
+    radius = 2,
+    maxAllowed = 1,
+  ): boolean {
+    let count = 0;
+    const minC = Math.max(0, col - radius);
+    const maxC = Math.min(terrain.cols - 1, col + radius);
+    const minR = Math.max(0, row - radius);
+    const maxR = Math.min(terrain.rows - 1, row + radius);
+
+    for (let r = minR; r <= maxR; r += 1) {
+      const rowOff = r * terrain.cols;
+      for (let c = minC; c <= maxC; c += 1) {
+        if (this.cellOccupancy[rowOff + c] > 0) {
+          count += 1;
+          if (count > maxAllowed) return true;
+        }
+      }
+    }
+    return false;
   }
 
   private trySpawnAtCell(
@@ -81,6 +131,7 @@ export class PlantSystem {
     rng: SeededRng,
     season: SeasonState,
     initialEnergy: number,
+    habitatFilter: 'any' | 'land' | 'water' = 'any',
   ): boolean {
     if (this.plants.length >= this.maxPlants) return false;
     if (col < 0 || col >= terrain.cols || row < 0 || row >= terrain.rows) return false;
@@ -91,11 +142,24 @@ export class PlantSystem {
     const fertility = this.getCellFertility(terrain, cellIdx);
     if (fertility <= 0) return false;
 
-    const localTemp = terrain.temperature[cellIdx] + season.temperatureOffset;
     const biome = terrain.biomes[cellIdx] as BiomeId;
     const kind = getPlantKindForBiome(biome);
+    const aquatic = isAquaticKind(kind);
 
-    if (kind === 2) {
+    if (habitatFilter === 'land' && aquatic) return false;
+    if (habitatFilter === 'water' && !aquatic) return false;
+
+    // Anti-amas local : évite de concentrer des centaines de plantes dans un seul coin
+    if (this.hasDenseNeighbors(terrain, col, row, 2, aquatic ? 1 : 2)) {
+      return false;
+    }
+
+    const tempFactor = kind === 4 ? 0.28 : kind === 3 ? 0.35 : 1.0;
+    const localTemp = terrain.temperature[cellIdx] + season.temperatureOffset * tempFactor;
+
+    if (aquatic) {
+      if (localTemp < -4 || localTemp > 42) return false;
+    } else if (kind === 2) {
       if (localTemp < -6 || localTemp > 46) return false;
     } else if (kind === 1) {
       if (localTemp < -2 || localTemp > 42) return false;
@@ -103,7 +167,6 @@ export class PlantSystem {
       return false;
     }
 
-    // Les buissons forestiers vivaces (kind=1) sont plus rares et demandent plus de sélectivité
     const spawnProb = kind === 1 ? fertility * 0.55 : fertility;
     if (rng.next() > spawnProb) return false;
 
@@ -118,23 +181,59 @@ export class PlantSystem {
       cellIdx,
       energy: initialEnergy,
       age: 0,
-      maxAge: kind === 1 ? rng.int(12000, 22000) : rng.int(4200, 10500),
+      maxAge:
+        kind === 1
+          ? rng.int(12000, 22000)
+          : aquatic
+            ? rng.int(6500, 14000)
+            : rng.int(4200, 10500),
       kind,
-      seedCooldown: kind === 1 ? rng.int(540, 1080) : rng.int(240, 600),
+      seedCooldown:
+        kind === 1
+          ? rng.int(540, 1080)
+          : aquatic
+            ? rng.int(320, 680)
+            : rng.int(240, 600),
     });
 
     return true;
   }
 
-  private seedInitialPlants(terrain: TerrainData, rng: SeededRng, season: SeasonState): void {
-    const targetInitial = Math.floor(this.maxPlants * 0.45);
-    const maxAttempts = targetInitial * 14;
+  private seedNearby(
+    terrain: TerrainData,
+    rng: SeededRng,
+    season: SeasonState,
+    p: Plant,
+    minCells: number,
+    spanCells: number,
+    initialEnergy: number,
+    filter: 'any' | 'land' | 'water',
+  ): void {
+    const angle = rng.next() * Math.PI * 2;
+    const dist = (minCells + rng.next() * spanCells) * terrain.cellSize;
+    const childCol = Math.floor((p.x + Math.cos(angle) * dist) / terrain.cellSize);
+    const childRow = Math.floor((p.y + Math.sin(angle) * dist) / terrain.cellSize);
+    this.trySpawnAtCell(terrain, childCol, childRow, rng, season, initialEnergy, filter);
+  }
 
-    for (let i = 0; i < maxAttempts && this.plants.length < targetInitial; i += 1) {
+  private seedInitialPlants(terrain: TerrainData, rng: SeededRng, season: SeasonState): void {
+    const targetInitial = Math.floor(this.maxPlants * 0.56);
+    const targetLand = Math.floor(targetInitial * 0.55);
+    const maxLandAttempts = targetLand * 18;
+
+    for (let i = 0; i < maxLandAttempts && this.plants.length < targetLand; i += 1) {
       const col = Math.floor(rng.next() * terrain.cols);
       const row = Math.floor(rng.next() * terrain.rows);
       const energy = 0.35 + rng.next() * 0.55;
-      this.trySpawnAtCell(terrain, col, row, rng, season, energy);
+      this.trySpawnAtCell(terrain, col, row, rng, season, energy, 'land');
+    }
+
+    const maxWaterAttempts = (targetInitial - targetLand) * 18;
+    for (let i = 0; i < maxWaterAttempts && this.plants.length < targetInitial; i += 1) {
+      const col = Math.floor(rng.next() * terrain.cols);
+      const row = Math.floor(rng.next() * terrain.rows);
+      const energy = 0.4 + rng.next() * 0.55;
+      this.trySpawnAtCell(terrain, col, row, rng, season, energy, 'water');
     }
   }
 
@@ -143,7 +242,7 @@ export class PlantSystem {
    */
   update(terrain: TerrainData, rng: SeededRng, season: SeasonState, stepTicks = 4): void {
     const plants = this.plants;
-    const { cols, rows, cellSize } = terrain;
+    const { cols, rows } = terrain;
 
     // 1. Croissance, vieillissement, gel hivernal / dormance et essaimage
     let writeIdx = 0;
@@ -156,82 +255,102 @@ export class PlantSystem {
         p.seedCooldown -= stepTicks;
       }
 
-      const localTemp = terrain.temperature[p.cellIdx] + season.temperatureOffset;
       const fertility = this.getCellFertility(terrain, p.cellIdx);
 
-      if (p.kind === 1) {
-        // Buissons forestiers vivaces : entrent en dormance en hiver (plancher à 0.38) sans mourir
-        if (localTemp < 1.5 || localTemp > 41) {
-          if (p.energy > 0.38) {
-            p.energy = Math.max(0.38, p.energy - 0.00055 * stepTicks);
+      if (p.kind === 3 || p.kind === 4) {
+        // Flore aquatique : l'eau tamponne fortement le froid hivernal
+        const tempFactor = p.kind === 4 ? 0.28 : 0.35;
+        const waterTemp = terrain.temperature[p.cellIdx] + season.temperatureOffset * tempFactor;
+        const waterSeasonMult =
+          p.kind === 4
+            ? 0.72 + 0.28 * season.growthFactor
+            : 0.58 + 0.42 * season.growthFactor;
+
+        if (waterTemp < -2) {
+          if (p.energy > 0.28) {
+            p.energy = Math.max(0.28, p.energy - 0.0003 * stepTicks);
           }
         } else {
-          const tempComfort = 1 - Math.min(1, Math.abs(localTemp - 18) / 23);
+          const tempComfort = 1 - Math.min(1, Math.abs(waterTemp - 16) / 25);
+          const baseRate = p.kind === 4 ? 0.0005 : 0.00054;
           const growth =
-            0.00038 * fertility * season.growthFactor * (0.35 + 0.65 * tempComfort) * stepTicks;
+            baseRate * fertility * waterSeasonMult * (0.5 + 0.5 * tempComfort) * stepTicks;
           p.energy = Math.min(1, p.energy + growth);
 
-          if (
-            p.energy >= 0.88 &&
-            p.seedCooldown <= 0 &&
-            plants.length < this.maxPlants &&
-            season.growthFactor > 0.4
-          ) {
-            p.seedCooldown = rng.int(540, 1080);
-            const angle = rng.next() * Math.PI * 2;
-            const dist = (4 + rng.next() * 10) * cellSize;
-            const childCol = Math.floor((p.x + Math.cos(angle) * dist) / cellSize);
-            const childRow = Math.floor((p.y + Math.sin(angle) * dist) / cellSize);
-            this.trySpawnAtCell(terrain, childCol, childRow, rng, season, 0.2);
-          }
-        }
-      } else if (p.kind === 2) {
-        // Plantes arides : tolèrent des températures extrêmes (-6°C .. 46°C), pousse lente
-        if (localTemp < -6 || localTemp > 46) {
-          p.energy -= 0.0012 * stepTicks;
-        } else {
-          const tempComfort = 1 - Math.min(1, Math.abs(localTemp - 24) / 28);
-          const growth =
-            0.00032 * fertility * (0.45 + 0.55 * season.growthFactor) * (0.4 + 0.6 * tempComfort) * stepTicks;
-          p.energy = Math.min(1, p.energy + growth);
-
-          if (
-            p.energy >= 0.85 &&
-            p.seedCooldown <= 0 &&
-            plants.length < this.maxPlants &&
-            season.growthFactor > 0.3
-          ) {
-            p.seedCooldown = rng.int(420, 860);
-            const angle = rng.next() * Math.PI * 2;
-            const dist = (3 + rng.next() * 9) * cellSize;
-            const childCol = Math.floor((p.x + Math.cos(angle) * dist) / cellSize);
-            const childRow = Math.floor((p.y + Math.sin(angle) * dist) / cellSize);
-            this.trySpawnAtCell(terrain, childCol, childRow, rng, season, 0.18);
+          if (p.energy >= 0.84 && p.seedCooldown <= 0 && plants.length < this.maxPlants) {
+            p.seedCooldown = rng.int(340, 680);
+            this.seedNearby(terrain, rng, season, p, 4, 14, 0.26, 'water');
           }
         }
       } else {
-        // Herbes et fleurs de plaine (kind = 0) : poussent vite mais dépérissent au gel hivernal
-        if (localTemp < 1.5 || localTemp > 41) {
-          const coldSeverity = localTemp < 1.5 ? Math.min(1, (1.5 - localTemp) / 8) : 0.6;
-          p.energy -= (0.0012 + coldSeverity * 0.0028) * stepTicks;
-        } else {
-          const tempComfort = 1 - Math.min(1, Math.abs(localTemp - 19) / 22);
-          const growth =
-            0.00055 * fertility * season.growthFactor * (0.35 + 0.65 * tempComfort) * stepTicks;
-          p.energy = Math.min(1, p.energy + growth);
+        const localTemp = terrain.temperature[p.cellIdx] + season.temperatureOffset;
 
-          if (
-            p.energy >= 0.85 &&
-            p.seedCooldown <= 0 &&
-            plants.length < this.maxPlants &&
-            season.growthFactor > 0.35
-          ) {
-            p.seedCooldown = rng.int(360, 780);
-            const angle = rng.next() * Math.PI * 2;
-            const dist = (3 + rng.next() * 9) * cellSize;
-            const childCol = Math.floor((p.x + Math.cos(angle) * dist) / cellSize);
-            const childRow = Math.floor((p.y + Math.sin(angle) * dist) / cellSize);
-            this.trySpawnAtCell(terrain, childCol, childRow, rng, season, 0.18);
+        if (p.kind === 1) {
+          // Buissons forestiers vivaces : entrent en dormance en hiver (plancher à 0.38) sans mourir
+          if (localTemp < 1.5 || localTemp > 41) {
+            if (p.energy > 0.38) {
+              p.energy = Math.max(0.38, p.energy - 0.00055 * stepTicks);
+            }
+          } else {
+            const tempComfort = 1 - Math.min(1, Math.abs(localTemp - 18) / 23);
+            const growth =
+              0.00038 * fertility * season.growthFactor * (0.35 + 0.65 * tempComfort) * stepTicks;
+            p.energy = Math.min(1, p.energy + growth);
+
+            if (
+              p.energy >= 0.88 &&
+              p.seedCooldown <= 0 &&
+              plants.length < this.maxPlants &&
+              season.growthFactor > 0.4
+            ) {
+              p.seedCooldown = rng.int(540, 1080);
+              this.seedNearby(terrain, rng, season, p, 4, 10, 0.2, 'land');
+            }
+          }
+        } else if (p.kind === 2) {
+          // Plantes arides : tolèrent des températures extrêmes (-6°C .. 46°C), pousse lente
+          if (localTemp < -6 || localTemp > 46) {
+            p.energy -= 0.0012 * stepTicks;
+          } else {
+            const tempComfort = 1 - Math.min(1, Math.abs(localTemp - 24) / 28);
+            const growth =
+              0.00032 *
+              fertility *
+              (0.45 + 0.55 * season.growthFactor) *
+              (0.4 + 0.6 * tempComfort) *
+              stepTicks;
+            p.energy = Math.min(1, p.energy + growth);
+
+            if (
+              p.energy >= 0.85 &&
+              p.seedCooldown <= 0 &&
+              plants.length < this.maxPlants &&
+              season.growthFactor > 0.3
+            ) {
+              p.seedCooldown = rng.int(420, 860);
+              this.seedNearby(terrain, rng, season, p, 3, 9, 0.18, 'land');
+            }
+          }
+        } else {
+          // Herbes et fleurs de plaine (kind = 0) : poussent vite et reculent en hiver (gel modéré)
+          if (localTemp < 0.8 || localTemp > 41) {
+            const coldSeverity = localTemp < 0.8 ? Math.min(1, (0.8 - localTemp) / 9) : 0.6;
+            p.energy -= (0.00065 + coldSeverity * 0.00145) * stepTicks;
+          } else {
+            const tempComfort = 1 - Math.min(1, Math.abs(localTemp - 19) / 22);
+            const growth =
+              0.00055 * fertility * season.growthFactor * (0.35 + 0.65 * tempComfort) * stepTicks;
+            p.energy = Math.min(1, p.energy + growth);
+
+            if (
+              p.energy >= 0.85 &&
+              p.seedCooldown <= 0 &&
+              plants.length < this.maxPlants &&
+              season.growthFactor > 0.35
+            ) {
+              p.seedCooldown = rng.int(360, 780);
+              this.seedNearby(terrain, rng, season, p, 3, 9, 0.18, 'land');
+            }
           }
         }
       }
@@ -251,14 +370,28 @@ export class PlantSystem {
     }
     plants.length = writeIdx;
 
-    // 2. Repousse spontanée douce au printemps/été (évite l'extinction définitive après un hiver dur)
-    if (plants.length < this.maxPlants * 0.85 && season.growthFactor > 0.45) {
-      const sparseBonus = plants.length < this.maxPlants * 0.45 ? 3 : 0;
-      const attempts = (season.season === 'spring' ? 5 : 3) + sparseBonus;
-      for (let a = 0; a < attempts; a += 1) {
+    // 2. Repousse spontanée avec quotas stricts terre / océan sous maxPlants
+    const { landCount, waterCount } = this.countByHabitat();
+    const maxLand = Math.floor(this.maxPlants * 0.56);
+    const maxWater = Math.floor(this.maxPlants * 0.44);
+
+    if (plants.length < this.maxPlants && landCount < maxLand && season.growthFactor > 0.42) {
+      const sparseBonus = landCount < maxLand * 0.45 ? 3 : 0;
+      const landAttempts = (season.season === 'spring' ? 4 : 3) + sparseBonus;
+      for (let a = 0; a < landAttempts && plants.length < this.maxPlants; a += 1) {
         const col = Math.floor(rng.next() * cols);
         const row = Math.floor(rng.next() * rows);
-        this.trySpawnAtCell(terrain, col, row, rng, season, 0.24);
+        this.trySpawnAtCell(terrain, col, row, rng, season, 0.25, 'land');
+      }
+    }
+
+    if (plants.length < this.maxPlants && waterCount < maxWater) {
+      const sparseWaterBonus = waterCount < maxWater * 0.45 ? 3 : 0;
+      const waterAttempts = 3 + sparseWaterBonus;
+      for (let a = 0; a < waterAttempts && plants.length < this.maxPlants; a += 1) {
+        const col = Math.floor(rng.next() * cols);
+        const row = Math.floor(rng.next() * rows);
+        this.trySpawnAtCell(terrain, col, row, rng, season, 0.28, 'water');
       }
     }
   }

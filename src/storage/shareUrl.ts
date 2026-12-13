@@ -1,6 +1,7 @@
 import {
   DEFAULT_SIMULATION_CONFIG,
   MAP_SIZE_DIMENSIONS,
+  type LifeOrigin,
   type MapSizePreset,
   type SimulationConfig,
 } from '../shared/types';
@@ -24,6 +25,9 @@ export function encodeConfigToQuery(config: SimulationConfig): string {
 
   if (config.mapSize !== DEFAULT_SIMULATION_CONFIG.mapSize) {
     params.set('size', config.mapSize);
+  }
+  if (config.lifeOrigin !== DEFAULT_SIMULATION_CONFIG.lifeOrigin) {
+    params.set('origin', config.lifeOrigin);
   }
   if (Math.abs(config.seaLevel - DEFAULT_SIMULATION_CONFIG.seaLevel) >= 0.005) {
     params.set('sea', String(roundTo(config.seaLevel, 2)));
@@ -62,7 +66,22 @@ export function buildShareUrl(config: SimulationConfig, currentHref: string): st
   return url.toString();
 }
 
-const SHARE_KEYS = ['seed', 'size', 'sea', 'mtn', 'temp', 'hum', 'seas', 'pop', 'mr', 'ms', 'reseed'];
+const SHARE_KEYS = [
+  'seed',
+  'size',
+  'origin',
+  'sea',
+  'mtn',
+  'temp',
+  'hum',
+  'seas',
+  'pop',
+  'mr',
+  'ms',
+  'reseed',
+];
+
+const VALID_ORIGINS: readonly LifeOrigin[] = ['mixed', 'land', 'ocean'];
 
 /**
  * Décode les paramètres de monde partagés depuis `window.location.search`.
@@ -85,6 +104,11 @@ export function decodeConfigFromSearch(search: string): Partial<SimulationConfig
   const size = params.get('size');
   if (size !== null && size in MAP_SIZE_DIMENSIONS) {
     partial.mapSize = size as MapSizePreset;
+  }
+
+  const origin = params.get('origin');
+  if (origin !== null && VALID_ORIGINS.includes(origin as LifeOrigin)) {
+    partial.lifeOrigin = origin as LifeOrigin;
   }
 
   const parseClamped = (key: string, min: number, max: number): number | null => {

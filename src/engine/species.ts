@@ -154,7 +154,8 @@ export class SpeciesRegistry {
       Math.abs(childGenome.diet - founder.diet) >= 0.28 ||
       Math.abs(childGenome.optimalTemp - founder.optimalTemp) >= 10.5 ||
       Math.abs(childGenome.size - founder.size) >= 1.85 ||
-      Math.abs(childGenome.maxSpeed - founder.maxSpeed) >= 0.42;
+      Math.abs(childGenome.maxSpeed - founder.maxSpeed) >= 0.42 ||
+      Math.abs(childGenome.aquatic - founder.aquatic) >= 0.32;
 
     if (combinedDist >= SPECIATION_THRESHOLD || keyTraitShift) {
       const hueShift = rng.range(38, 95) * (rng.next() < 0.5 ? -1 : 1);

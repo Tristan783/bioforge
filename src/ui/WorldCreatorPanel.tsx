@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import {
   MAP_SIZE_DIMENSIONS,
+  type LifeOrigin,
   type MapSizePreset,
   type SimulationConfig,
   type TerrainViewMode,
@@ -27,6 +28,12 @@ interface WorldCreatorPanelProps {
 }
 
 const MAP_SIZES: MapSizePreset[] = ['small', 'medium', 'large'];
+
+const LIFE_ORIGINS: { id: LifeOrigin; label: string; title: string }[] = [
+  { id: 'mixed', label: 'Mixte', title: 'Espèces terrestres et marines dès le départ' },
+  { id: 'land', label: 'Terre', title: 'Uniquement sur terre au départ' },
+  { id: 'ocean', label: 'Océan', title: 'Vie marine primitive au départ (sortie des eaux)' },
+];
 
 const VIEW_MODES: { id: TerrainViewMode; label: string }[] = [
   { id: 'biome', label: 'Biomes' },
@@ -173,6 +180,30 @@ export function WorldCreatorPanel({
               }`}
             >
               {MAP_SIZE_DIMENSIONS[size].label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Origine de la vie */}
+      <div className="mb-4">
+        <span className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-400">
+          Origine de la vie
+        </span>
+        <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-950/70 p-1">
+          {LIFE_ORIGINS.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => onChangeConfig({ lifeOrigin: opt.id })}
+              title={opt.title}
+              className={`rounded-lg py-1 text-xs font-medium transition ${
+                config.lifeOrigin === opt.id
+                  ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/50'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {opt.label}
             </button>
           ))}
         </div>

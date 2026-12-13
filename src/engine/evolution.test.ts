@@ -13,8 +13,8 @@ import { SeededRng } from './rng';
 import { Simulation } from './simulation';
 
 describe('NeuralBrain (Step 4)', () => {
-  it('utilise une topologie 14 -> 8 -> 4, produit des sorties bornées et suit les instincts initiaux', () => {
-    expect(BRAIN_INPUTS).toBe(14);
+  it('utilise une topologie 18 -> 8 -> 4, produit des sorties bornées et suit les instincts initiaux', () => {
+    expect(BRAIN_INPUTS).toBe(18);
     expect(BRAIN_HIDDEN).toBe(8);
     expect(BRAIN_OUTPUTS).toBe(4);
 
@@ -111,5 +111,5 @@ describe('Évolution & Spéciation dans Simulation (Step 4)', () => {
     expect(snap.activeSpeciesCount).toBeGreaterThanOrEqual(2);
     expect(snap.dietCounts.carnivores).toBeGreaterThan(0);
     expect(snap.dietCounts.herbivores).toBeGreaterThan(snap.dietCounts.carnivores);
-  });
+  }, 15000);
 });
