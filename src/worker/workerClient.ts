@@ -1,10 +1,12 @@
 import type { MainToWorkerMessage, WorkerToMainMessage } from '../shared/protocol';
 import type {
+  RandomEventsMode,
   SerializedWorldState,
   SimulationConfig,
   SimulationSnapshot,
   SimulationSpeed,
   TerrainData,
+  TriggerableEventType,
 } from '../shared/types';
 
 export interface WorkerClientHandlers {
@@ -149,6 +151,18 @@ export class SimulationWorkerClient {
 
   setObservatoryOpen(open: boolean): void {
     this.send({ type: 'SET_OBSERVATORY_OPEN', open });
+  }
+
+  triggerEvent(eventType: TriggerableEventType, x?: number, y?: number): void {
+    this.send({ type: 'TRIGGER_EVENT', eventType, x, y });
+  }
+
+  setRandomEventsMode(mode: RandomEventsMode): void {
+    this.send({ type: 'SET_RANDOM_EVENTS_MODE', mode });
+  }
+
+  clearEvents(): void {
+    this.send({ type: 'CLEAR_EVENTS' });
   }
 
   reset(config?: Partial<SimulationConfig>): void {

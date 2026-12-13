@@ -151,3 +151,79 @@ export function generateTerrain(config: SimulationConfig): TerrainData {
     biomes,
   };
 }
+
+/**
+ * Creuse un cratère météoritique permanent dans `baseElevation` et `terrain.elevation` :
+ * bol parabolique central (-depth) entouré d'un léger bourrelet périphérique (+0.18 * depth).
+ */
+export function carveMeteorCrater(
+  baseElevation: Float32Array,
+  terrain: TerrainData,
+  worldX: number,
+  worldY: number,
+  radius: number,
+  depth = 0.24,
+): void {
+  const { cols, rows, cellSize, elevation } = terrain;
+  const outerRadius = radius * 1.18;
+  const minCol = Math.max(2, Math.floor((worldX - outerRadius) / cellSize));
+  const maxCol = Math.min(cols - 3, Math.ceil((worldX + outerRadius) / cellSize));
+  const minRow = Math.max(2, Math.floor((worldY - outerRadius) / cellSize));
+  const maxRow = Math.min(rows - 3, Math.ceil((worldY + outerRadius) / cellSize));
+
+  for (let row = minRow; row <= maxRow; row += 1) {
+    const cy = (row + 0.5) * cellSize;
+    const dy = cy - worldY;
+    for (let col = minCol; col <= maxCol; col += 1) {
+      const cx = (col + 0.5) * cellSize;
+      const dx = cx - worldX;
+      const dist = Math.hypot(dx, dy);
+      if (dist > outerRadius) continue;
+
+      const rNorm = dist / radius;
+      let delta = 0;
+      if (rNorm <= 0.85) {
+        // Cuvette parabolique lisse
+        const bowl = 1 - (rNorm / 0.85) * (rNorm / 0.85);
+        delta = -depth * bowl;
+      } else {
+        // Léger bourrelet d'éjectas autour de r = 1.0
+        const rimT = 1 - Math.abs(rNorm - 1.0) / 0.18;
+        if (rimT > 0) {
+          delta = depth * 0.18 * rimT * rimT;
+        }
+      }
+
+      if (delta !== 0) {
+        const idx = row * cols + col;
+        const nextElev = clamp(baseElevation[idx] + delta, 0, 1);
+        baseElevation[idx] = nextElev;
+        elevation[idx] = nextElev;
+      }
+    }
+  }
+}
+
+/**
+ * Recalcule l'humidité effective et la classification des biomes de la carte
+ * lorsque le niveau de mer, l'humidité globale ou un cratère modifient le terrain.
+ */
+export function recomputeDynamicTerrain(
+  terrain: TerrainData,
+  baseTemperature: Float32Array,
+  baseHumidity: Float32Array,
+  tempDelta: number,
+  humidityDelta: number,
+  effectiveSeaLevel: number,
+): void {
+  terrain.seaLevel = effectiveSeaLevel;
+  const { elevation, humidity, biomes } = terrain;
+  const len = elevation.length;
+  const tempShift = tempDelta * 0.65;
+
+  for (let i = 0; i < len; i += 1) {
+    const effHum = clamp(baseHumidity[i] + humidityDelta, 0, 1);
+    humidity[i] = effHum;
+    biomes[i] = classifyBiome(elevation[i], baseTemperature[i] + tempShift, effHum, effectiveSeaLevel);
+  }
+}

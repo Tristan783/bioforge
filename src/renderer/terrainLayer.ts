@@ -64,9 +64,16 @@ function seasonalBell(yearProgress: number, center: number, radius: number): num
   return x * x * (3 - 2 * x);
 }
 
+export interface TerrainClimateTint {
+  tempDelta: number;
+  humidityDelta: number;
+  hasImpactWinter?: boolean;
+}
+
 /**
  * Construit un canvas mémoire (cache) contenant le rendu complet du terrain :
  * - Palette organique des biomes + teintes saisonnières (printemps, automne, neige hivernale)
+ * - Teintes climatiques dynamiques (sécheresse aride, givre/cendres d'impact)
  * - Ombrage topographique (hillshading directionnel NW -> SE)
  * - Courbes de niveau subtiles (isohypses) + trait de côte discret
  */
@@ -75,6 +82,7 @@ export function buildTerrainCacheCanvas(
   viewMode: TerrainViewMode,
   season?: SeasonState,
   seasonIntensity = 0.65,
+  climate?: TerrainClimateTint,
 ): HTMLCanvasElement {
   const { cols, rows, elevation, temperature, humidity, biomes, seaLevel } = terrain;
   const offscreen = document.createElement('canvas');
@@ -91,6 +99,17 @@ export function buildTerrainCacheCanvas(
   const yearProgress = season?.yearProgress ?? 0.125;
   const autumnStrength = seasonalBell(yearProgress, 0.625, 0.2) * seasonIntensity;
   const springStrength = seasonalBell(yearProgress, 0.125, 0.18) * seasonIntensity;
+  const dryTint =
+    climate && climate.humidityDelta < -0.05
+      ? clamp01((-climate.humidityDelta - 0.05) / 0.35) * 0.48
+      : 0;
+  const coldTint = climate
+    ? Math.min(
+        0.45,
+        (climate.tempDelta < -4 ? clamp01((-climate.tempDelta - 4) / 10) * 0.32 : 0) +
+          (climate.hasImpactWinter ? 0.14 : 0),
+      )
+    : 0;
 
   // Direction de la lumière (soleil au Nord-Ouest, angle rasant doux)
   const lightX = -0.65;
@@ -152,6 +171,19 @@ export function buildTerrainCacheCanvas(
             } else if (biome === BiomeId.DenseForest) {
               [r, g, b] = lerpRgb([r, g, b], [116, 102, 54], autumnStrength * 0.4);
             }
+          }
+
+          // Teinte sèche / aride lors d'une sécheresse sévère
+          if (
+            dryTint > 0.01 &&
+            (biome === BiomeId.Plains || biome === BiomeId.Forest || biome === BiomeId.DenseForest)
+          ) {
+            [r, g, b] = lerpRgb([r, g, b], [188, 152, 92], dryTint);
+          }
+
+          // Voile froid / cendré lors d'une ère glaciaire ou d'un hiver d'impact
+          if (coldTint > 0.01 && biome !== BiomeId.Snow) {
+            [r, g, b] = lerpRgb([r, g, b], [186, 202, 218], coldTint);
           }
 
           // Manteau neigeux dynamique quand la température saisonnière passe sous 1°C

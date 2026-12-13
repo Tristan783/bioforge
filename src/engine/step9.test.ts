@@ -74,6 +74,7 @@ describe('Phéromones & Reproduction sexuée (Step 9)', () => {
 
     const snapMid = sim.getSnapshot(false, 1, 0);
     expect(snapMid.sexualBirthCount).toBeGreaterThan(0);
+    expect(snapMid.sexualBirthCount).toBeGreaterThan(snapMid.asexualBirthCount);
     expect(snapMid.pheromoneBuffer.length).toBe(snapMid.pheromoneCols * snapMid.pheromoneRows * 2);
 
     const saved = sim.serialize('Test Step 9');
@@ -93,4 +94,26 @@ describe('Phéromones & Reproduction sexuée (Step 9)', () => {
     expect(snapB.creatureBuffer).toEqual(snapA.creatureBuffer);
     expect(snapB.pheromoneBuffer).toEqual(snapA.pheromoneBuffer);
   }, 15000);
+
+  it('maintient une reproduction très majoritairement sexuée (>= 80 %) sur carte moyenne (Mixte et Océan)', () => {
+    for (const origin of ['mixed', 'ocean'] as const) {
+      const sim = new Simulation({
+        seed: `sex-ratio-${origin}`,
+        mapSize: 'medium',
+        lifeOrigin: origin,
+        initialCreatures: 60,
+      });
+      sim.setRandomEventsMode('off');
+
+      for (let i = 0; i < 2400; i += 1) {
+        sim.step();
+      }
+
+      const snap = sim.getSnapshot(false, 1, 0);
+      const total = snap.sexualBirthCount + snap.asexualBirthCount;
+      const ratio = total > 0 ? snap.sexualBirthCount / total : 0;
+      expect(total).toBeGreaterThan(10);
+      expect(ratio).toBeGreaterThanOrEqual(0.8);
+    }
+  }, 20000);
 });

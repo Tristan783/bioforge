@@ -36,6 +36,7 @@ let tickAccumulator = 0;
 let measuredTps = 0;
 let tpsWindowStart = performance.now();
 let ticksInWindow = 0;
+let lastSentTerrainRevision = -1;
 
 function post(message: WorkerToMainMessage): void {
   workerScope.postMessage(message);
@@ -46,6 +47,7 @@ function isHeadless(): boolean {
 }
 
 function sendTerrain(): void {
+  lastSentTerrainRevision = simulation.terrainRevision;
   post({
     type: 'TERRAIN',
     terrain: simulation.terrain,
@@ -55,6 +57,9 @@ function sendTerrain(): void {
 function sendSnapshot(forceFull = false): void {
   lastSnapshotTime = performance.now();
   const headless = !forceFull && isHeadless();
+  if (!headless && simulation.terrainRevision !== lastSentTerrainRevision) {
+    sendTerrain();
+  }
   post({
     type: 'SNAPSHOT',
     snapshot: simulation.getSnapshot(running, speed, measuredTps, headless, advanceRemaining),
@@ -251,6 +256,21 @@ workerScope.addEventListener('message', (event) => {
 
       case 'SET_OBSERVATORY_OPEN':
         simulation.setObservatoryOpen(msg.open);
+        sendSnapshot(true);
+        break;
+
+      case 'TRIGGER_EVENT':
+        simulation.triggerEvent(msg.eventType, msg.x, msg.y);
+        sendSnapshot(true);
+        break;
+
+      case 'SET_RANDOM_EVENTS_MODE':
+        simulation.setRandomEventsMode(msg.mode);
+        sendSnapshot(!isHeadless());
+        break;
+
+      case 'CLEAR_EVENTS':
+        simulation.clearEvents();
         sendSnapshot(true);
         break;
 

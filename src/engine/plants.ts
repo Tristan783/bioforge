@@ -2,6 +2,7 @@ import {
   BiomeId,
   MAP_SIZE_DIMENSIONS,
   PLANT_STRIDE,
+  type ClimateModifiers,
   type MapSizePreset,
   type SeasonState,
   type SerializedPlant,
@@ -240,9 +241,20 @@ export class PlantSystem {
   /**
    * Fait évoluer la végétation. Appelé par le moteur (typiquement tous les `stepTicks` ticks).
    */
-  update(terrain: TerrainData, rng: SeededRng, season: SeasonState, stepTicks = 4): void {
+  update(
+    terrain: TerrainData,
+    rng: SeededRng,
+    season: SeasonState,
+    stepTicks = 4,
+    climate?: ClimateModifiers,
+  ): void {
     const plants = this.plants;
     const { cols, rows } = terrain;
+    const climateTempDelta = climate?.tempDelta ?? 0;
+    const climateGrowthMult = climate?.plantGrowthMult ?? 1;
+    const hasImpactWinter =
+      climate?.activeEvents.some((ev) => ev.type === 'impact_winter') ?? false;
+    const seasonalOnly = season.temperatureOffset - climateTempDelta;
 
     // 1. Croissance, vieillissement, gel hivernal / dormance et essaimage
     let writeIdx = 0;
@@ -256,20 +268,41 @@ export class PlantSystem {
       }
 
       const fertility = this.getCellFertility(terrain, p.cellIdx);
+      const currentBiome = terrain.biomes[p.cellIdx] as BiomeId;
+      const inWater = currentBiome === BiomeId.DeepWater || currentBiome === BiomeId.ShallowWater;
+      const plantIsAqua = p.kind === 3 || p.kind === 4;
 
-      if (p.kind === 3 || p.kind === 4) {
-        // Flore aquatique : l'eau tamponne fortement le froid hivernal
+      if (inWater !== plantIsAqua) {
+        // Plante submergée (montée des eaux) ou échouée à sec (baisse des eaux / cratère)
+        p.energy -= 0.016 * stepTicks;
+      } else if (plantIsAqua) {
+        // Flore aquatique : l'eau tamponne les saisons normales, mais subit les crises climatiques et hivers d'impact
         const tempFactor = p.kind === 4 ? 0.28 : 0.35;
-        const waterTemp = terrain.temperature[p.cellIdx] + season.temperatureOffset * tempFactor;
+        const crisisTempFactor = p.kind === 4 ? 0.6 : 0.72;
+        const waterTemp =
+          terrain.temperature[p.cellIdx] +
+          seasonalOnly * tempFactor +
+          climateTempDelta * crisisTempFactor;
         const waterSeasonMult =
-          p.kind === 4
-            ? 0.72 + 0.28 * season.growthFactor
-            : 0.58 + 0.42 * season.growthFactor;
+          (p.kind === 4 ? 0.72 + 0.28 * season.growthFactor : 0.58 + 0.42 * season.growthFactor) *
+          climateGrowthMult;
 
-        if (waterTemp < -2) {
+        const isSevereCrisis =
+          Math.abs(climateTempDelta) >= 4 || hasImpactWinter || climateGrowthMult < 0.72;
+
+        if (waterTemp < -2 && !isSevereCrisis) {
+          // Hiver normal rigoureux : plancher de dormance stable
           if (p.energy > 0.28) {
             p.energy = Math.max(0.28, p.energy - 0.0003 * stepTicks);
           }
+        } else if (isSevereCrisis && (waterTemp < 4.5 || waterTemp > 25.5 || hasImpactWinter)) {
+          // Crise climatique marine (glaciation, canicule/blanchissement ou nuage d'impact)
+          const coldStress = waterTemp < 4.5 ? Math.min(1, (4.5 - waterTemp) / 10) : 0;
+          const heatStress = waterTemp > 25.5 ? Math.min(1, (waterTemp - 25.5) / 8) : 0;
+          const ashStress = hasImpactWinter ? 0.35 : 0;
+          const totalStress = Math.min(1.25, Math.max(coldStress, heatStress) + ashStress);
+          const refugeDamp = p.kind === 4 && p.energy <= 0.18 ? 0.45 : 1;
+          p.energy -= (0.00035 + totalStress * 0.0007) * refugeDamp * stepTicks;
         } else {
           const tempComfort = 1 - Math.min(1, Math.abs(waterTemp - 16) / 25);
           const baseRate = p.kind === 4 ? 0.0005 : 0.00054;
@@ -277,7 +310,13 @@ export class PlantSystem {
             baseRate * fertility * waterSeasonMult * (0.5 + 0.5 * tempComfort) * stepTicks;
           p.energy = Math.min(1, p.energy + growth);
 
-          if (p.energy >= 0.84 && p.seedCooldown <= 0 && plants.length < this.maxPlants) {
+          if (
+            p.energy >= 0.84 &&
+            p.seedCooldown <= 0 &&
+            plants.length < this.maxPlants &&
+            climateGrowthMult >= 0.55 &&
+            !hasImpactWinter
+          ) {
             p.seedCooldown = rng.int(340, 680);
             this.seedNearby(terrain, rng, season, p, 4, 14, 0.26, 'water');
           }
@@ -385,9 +424,13 @@ export class PlantSystem {
       }
     }
 
-    if (plants.length < this.maxPlants && waterCount < maxWater) {
+    if (
+      plants.length < this.maxPlants &&
+      waterCount < maxWater &&
+      climateGrowthMult >= 0.42
+    ) {
       const sparseWaterBonus = waterCount < maxWater * 0.45 ? 3 : 0;
-      const waterAttempts = 3 + sparseWaterBonus;
+      const waterAttempts = Math.max(1, Math.round((3 + sparseWaterBonus) * climateGrowthMult));
       for (let a = 0; a < waterAttempts && plants.length < this.maxPlants; a += 1) {
         const col = Math.floor(rng.next() * cols);
         const row = Math.floor(rng.next() * rows);
@@ -493,5 +536,63 @@ export class PlantSystem {
         this.cellOccupancy[idx] = 1;
       }
     }
+  }
+
+  /** Détruit toute la végétation dans le rayon d'un impact de météore. */
+  clearInRadius(x: number, y: number, radius: number): number {
+    const r2 = radius * radius;
+    const plants = this.plants;
+    let writeIdx = 0;
+    let removed = 0;
+
+    for (let i = 0; i < plants.length; i += 1) {
+      const p = plants[i];
+      const dx = p.x - x;
+      const dy = p.y - y;
+      if (dx * dx + dy * dy <= r2) {
+        this.cellOccupancy[p.cellIdx] = 0;
+        removed += 1;
+      } else {
+        plants[writeIdx++] = p;
+      }
+    }
+    plants.length = writeIdx;
+    return removed;
+  }
+
+  /** Balaie une fraction des plantes littorales (terrestres et algues côtières) prises dans un tsunami. */
+  applyTsunami(
+    terrain: TerrainData,
+    sampleForce: (x: number, y: number) => number,
+    effectiveSeaLevel: number,
+    rng: SeededRng,
+  ): number {
+    const plants = this.plants;
+    const maxElev = effectiveSeaLevel + 0.14;
+    let writeIdx = 0;
+    let removed = 0;
+
+    for (let i = 0; i < plants.length; i += 1) {
+      const p = plants[i];
+      const elev = terrain.elevation[p.cellIdx];
+      if (p.kind < 3 && elev < maxElev) {
+        const force = sampleForce(p.x, p.y);
+        if (force > 0.18 && rng.next() < Math.min(0.82, force * 0.9)) {
+          this.cellOccupancy[p.cellIdx] = 0;
+          removed += 1;
+          continue;
+        }
+      } else if (p.kind === 3 && elev >= effectiveSeaLevel - 0.14) {
+        const force = sampleForce(p.x, p.y);
+        if (force > 0.22 && rng.next() < Math.min(0.65, force * 0.72)) {
+          this.cellOccupancy[p.cellIdx] = 0;
+          removed += 1;
+          continue;
+        }
+      }
+      plants[writeIdx++] = p;
+    }
+    plants.length = writeIdx;
+    return removed;
   }
 }

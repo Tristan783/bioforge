@@ -1,19 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle2, AlertTriangle, Upload, Zap } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  CloudLightning,
+  Crosshair,
+  Upload,
+  X,
+  Zap,
+} from 'lucide-react';
 import { CanvasRenderer } from './renderer/canvasRenderer';
 import {
   DEFAULT_SIMULATION_CONFIG,
   TICKS_PER_YEAR,
   resolveConfigDimensions,
+  type ActiveClimateEvent,
   type HoveredCellInfo,
   type InspectedCreatureDetail,
   type ObservationOverlays,
+  type RandomEventsMode,
   type SavedWorldMeta,
   type SerializedWorldState,
   type SimulationConfig,
   type SimulationSnapshot,
   type SimulationSpeed,
   type TerrainViewMode,
+  type TriggerableEventType,
 } from './shared/types';
 import { downloadWorldFile, readFileAsText } from './storage/fileIO';
 import { buildShareUrl, decodeConfigFromSearch } from './storage/shareUrl';
@@ -31,6 +42,7 @@ import {
   saveWorldToDb,
 } from './storage/worldDb';
 import { CreatureInspector } from './ui/CreatureInspector';
+import { EventsMenu } from './ui/EventsMenu';
 import { HudBar } from './ui/HudBar';
 import { ObservatoryModal } from './ui/ObservatoryModal';
 import { OverlayMenu } from './ui/OverlayMenu';
@@ -72,6 +84,8 @@ export function App() {
   const [followSelected, setFollowSelected] = useState(false);
   const [overlays, setOverlays] = useState<ObservationOverlays>(DEFAULT_OVERLAYS);
   const [observatoryOpen, setObservatoryOpen] = useState(false);
+  const [eventsOpen, setEventsOpen] = useState(false);
+  const [meteorTargetMode, setMeteorTargetMode] = useState(false);
 
   const [worldsOpen, setWorldsOpen] = useState(false);
   const [savedWorlds, setSavedWorlds] = useState<SavedWorldMeta[]>([]);
@@ -170,6 +184,12 @@ export function App() {
       },
       onBreakFollow: () => {
         setFollowSelected(false);
+      },
+      onMeteorTargetClick: (worldX, worldY) => {
+        workerRef.current?.triggerEvent('meteor', worldX, worldY);
+        setMeteorTargetMode(false);
+        renderer.setMeteorTargetMode(false);
+        showToast('success', 'Impact de météore déclenché !');
       },
     });
     rendererRef.current = renderer;
@@ -328,6 +348,22 @@ export function App() {
     };
   }, [indexedDbReady]);
 
+  useEffect(() => {
+    if (!meteorTargetMode && !eventsOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (meteorTargetMode) {
+          setMeteorTargetMode(false);
+          rendererRef.current?.setMeteorTargetMode(false);
+        } else if (eventsOpen) {
+          setEventsOpen(false);
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [meteorTargetMode, eventsOpen]);
+
   const applyLoadedWorldState = useCallback(
     (state: SerializedWorldState, message: string) => {
       const normalizedConfig = resolveConfigDimensions(state.config, DEFAULT_SIMULATION_CONFIG);
@@ -365,6 +401,7 @@ export function App() {
   const handleToggleObservatory = () => {
     setObservatoryOpen((prev) => {
       const next = !prev;
+      if (next) setEventsOpen(false);
       workerRef.current?.setObservatoryOpen(next);
       return next;
     });
@@ -374,10 +411,44 @@ export function App() {
     setWorldsOpen((prev) => {
       const next = !prev;
       if (next) {
+        setEventsOpen(false);
         void refreshSavedWorlds();
       }
       return next;
     });
+  };
+
+  const handleToggleEvents = () => {
+    setEventsOpen((prev) => !prev);
+  };
+
+  const handleTriggerEvent = (eventType: TriggerableEventType) => {
+    workerRef.current?.triggerEvent(eventType);
+    if (eventType === 'meteor') {
+      showToast('success', 'Impact de météore aléatoire déclenché !');
+    } else if (eventType === 'tsunami') {
+      showToast('success', 'Tsunami déclenché !');
+    }
+  };
+
+  const handleToggleMeteorTarget = () => {
+    setMeteorTargetMode((prev) => {
+      const next = !prev;
+      rendererRef.current?.setMeteorTargetMode(next);
+      if (next) {
+        setEventsOpen(false);
+      }
+      return next;
+    });
+  };
+
+  const handleChangeRandomEventsMode = (mode: RandomEventsMode) => {
+    workerRef.current?.setRandomEventsMode(mode);
+  };
+
+  const handleClearEvents = () => {
+    workerRef.current?.clearEvents();
+    showToast('success', 'Crises climatiques apaisées.');
   };
 
   const handleToggleFollow = () => {
@@ -600,6 +671,39 @@ export function App() {
     snapshot.selectedCreature === null &&
     lastInspected !== null;
 
+  const formatActiveEventSummary = (ev: ActiveClimateEvent) => {
+    const remainingTicks = Math.max(0, ev.startTick + ev.durationTicks - (snapshot?.tick ?? 0));
+    const remainingYears = remainingTicks / TICKS_PER_YEAR;
+    const timeLabel =
+      remainingYears >= 0.2
+        ? `${remainingYears.toFixed(1)} an`
+        : `${Math.max(1, Math.round(remainingTicks / 60))} s`;
+
+    const effects: string[] = [];
+    const curTemp = ev.peakTempDelta * ev.intensity;
+    const curSea = ev.peakSeaLevelDelta * ev.intensity;
+    const curHum = ev.peakHumidityDelta * ev.intensity;
+    if (Math.abs(curTemp) >= 0.4) {
+      effects.push(`${curTemp > 0 ? '+' : ''}${curTemp.toFixed(1)} °C`);
+    }
+    if (Math.abs(curHum) >= 0.03) {
+      effects.push(`${curHum > 0 ? '+' : ''}${Math.round(curHum * 100)}% hum.`);
+    }
+    if (Math.abs(curSea) >= 0.004) {
+      effects.push(`${curSea > 0 ? '+' : ''}${(curSea * 100).toFixed(1)}% mer`);
+    }
+    if (ev.type === 'tsunami' && effects.length === 0) {
+      effects.push('Vague côtière');
+    }
+
+    return {
+      timeLabel,
+      effectLabel: effects.join(' · '),
+    };
+  };
+
+  const activeEvents = snapshot?.climate.activeEvents ?? [];
+
   return (
     <main
       className="relative h-full w-full overflow-hidden bg-[#090d14]"
@@ -612,37 +716,108 @@ export function App() {
         <div className="h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.8)]" />
         <h1 className="text-sm font-semibold tracking-wide text-slate-100">BioForge</h1>
         <span className="rounded-md border border-slate-700/80 bg-slate-900/80 px-2 py-0.5 font-mono text-[11px] text-slate-400">
-          Step 9 · Crossover & Phéromones
+          Step 10 · Climat & Catastrophes
         </span>
       </header>
 
-      {/* Barre centrale Observatoire + Mondes + Calques d'observation */}
+      {/* Barre centrale Observatoire + Mondes + Événements + Calques d'observation */}
       <OverlayMenu
         overlays={overlays}
         observatoryOpen={observatoryOpen}
         worldsOpen={worldsOpen}
+        eventsOpen={eventsOpen}
+        activeEventCount={activeEvents.length}
+        meteorTargetMode={meteorTargetMode}
         hasAutosave={lastAutosaveAt !== null}
         onChangeOverlays={handleChangeOverlays}
         onToggleObservatory={handleToggleObservatory}
         onToggleWorlds={handleToggleWorlds}
+        onToggleEvents={handleToggleEvents}
       />
 
-      {/* Bandeau discret pendant le mode Turbo / saut +1 An */}
-      {snapshot?.headlessActive && (
-        <div className="fixed left-1/2 top-16 z-20 flex -translate-x-1/2 items-center gap-3 rounded-xl border border-amber-500/40 bg-slate-900/90 px-4 py-2 text-xs text-amber-200 shadow-xl backdrop-blur-md">
-          <Zap className="h-4 w-4 animate-pulse text-amber-400" />
-          <span>
-            {snapshot.advanceRemainingTicks > 0
-              ? `Saut +1 An en cours · reste ${snapshot.advanceRemainingTicks.toLocaleString('fr-FR')} ticks`
-              : `Mode Turbo actif (sans rendu carte) · ${snapshot.ticksPerSecond.toLocaleString('fr-FR')} TPS`}
-          </span>
-          <button
-            type="button"
-            onClick={handleResumeNormalSpeed}
-            className="rounded-lg bg-amber-500/20 px-2.5 py-1 font-semibold text-amber-200 ring-1 ring-amber-400/40 transition hover:bg-amber-500/35"
-          >
-            Afficher la carte (×1)
-          </button>
+      {/* Panneau flottant Événements & Catastrophes */}
+      <EventsMenu
+        open={eventsOpen}
+        meteorTargetMode={meteorTargetMode}
+        randomEventsMode={snapshot?.randomEventsMode ?? 'rare'}
+        activeCount={activeEvents.length}
+        onTriggerEvent={handleTriggerEvent}
+        onToggleMeteorTarget={handleToggleMeteorTarget}
+        onChangeRandomMode={handleChangeRandomEventsMode}
+        onClearEvents={handleClearEvents}
+        onClose={() => setEventsOpen(false)}
+      />
+
+      {/* Pile centrée sous la barre : Turbo + Viseur Météore + Crises actives */}
+      {(snapshot?.headlessActive || meteorTargetMode || activeEvents.length > 0) && (
+        <div className="pointer-events-none fixed left-1/2 top-16 z-20 flex -translate-x-1/2 flex-col items-center gap-2">
+          {snapshot?.headlessActive && (
+            <div className="pointer-events-auto flex items-center gap-3 rounded-xl border border-amber-500/40 bg-slate-900/90 px-4 py-2 text-xs text-amber-200 shadow-xl backdrop-blur-md">
+              <Zap className="h-4 w-4 animate-pulse text-amber-400" />
+              <span>
+                {snapshot.advanceRemainingTicks > 0
+                  ? `Saut +1 An en cours · reste ${snapshot.advanceRemainingTicks.toLocaleString('fr-FR')} ticks`
+                  : `Mode Turbo actif (sans rendu carte) · ${snapshot.ticksPerSecond.toLocaleString('fr-FR')} TPS`}
+              </span>
+              <button
+                type="button"
+                onClick={handleResumeNormalSpeed}
+                className="rounded-lg bg-amber-500/20 px-2.5 py-1 font-semibold text-amber-200 ring-1 ring-amber-400/40 transition hover:bg-amber-500/35"
+              >
+                Afficher la carte (×1)
+              </button>
+            </div>
+          )}
+
+          {meteorTargetMode && (
+            <div className="pointer-events-auto flex items-center gap-2.5 rounded-xl border border-rose-400/55 bg-rose-950/90 px-3.5 py-1.5 text-xs text-rose-100 shadow-xl backdrop-blur-md">
+              <Crosshair className="h-4 w-4 animate-pulse text-rose-300" />
+              <span>Clique sur la carte pour cibler l’impact du météore</span>
+              <button
+                type="button"
+                onClick={handleToggleMeteorTarget}
+                className="rounded-md bg-rose-500/25 p-1 text-rose-200 hover:bg-rose-500/40"
+                title="Annuler le viseur (Échap)"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {activeEvents.length > 0 && !eventsOpen && (
+            <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2">
+              {activeEvents.map((ev) => {
+                const { timeLabel, effectLabel } = formatActiveEventSummary(ev);
+                return (
+                  <div
+                    key={ev.id}
+                    className="min-w-[180px] overflow-hidden rounded-xl border border-amber-500/35 bg-slate-900/88 px-3 py-1.5 text-[11px] text-slate-200 shadow-lg backdrop-blur-md"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 font-semibold text-amber-200">
+                        <CloudLightning className="h-3 w-3 text-amber-400" />
+                        {ev.label}
+                      </span>
+                      <span className="font-mono text-[10px] text-slate-400">
+                        reste {timeLabel}
+                      </span>
+                    </div>
+                    {effectLabel && (
+                      <div className="mt-0.5 font-mono text-[10px] text-sky-300">
+                        {effectLabel}
+                      </div>
+                    )}
+                    <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-slate-800">
+                      <div
+                        className="h-full rounded-full bg-amber-400/80 transition-all"
+                        style={{ width: `${Math.round(ev.progress * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -705,6 +880,7 @@ export function App() {
         currentTick={snapshot?.tick ?? 0}
         history={snapshot?.observatoryData?.history ?? []}
         species={snapshot?.observatoryData?.species ?? []}
+        eventMarkers={snapshot?.observatoryData?.eventMarkers ?? []}
         sexualBirthCount={snapshot?.sexualBirthCount ?? 0}
         asexualBirthCount={snapshot?.asexualBirthCount ?? 0}
         onClose={handleToggleObservatory}

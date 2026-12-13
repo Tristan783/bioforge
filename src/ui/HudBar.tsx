@@ -190,7 +190,7 @@ export function HudBar({
           {totalBirths > 0 && (
             <div
               className="hidden lg:block"
-              title={`Naissances sexuées : ${sexualBirths.toLocaleString('fr-FR')} · Asexuées : ${asexualBirths.toLocaleString('fr-FR')}`}
+              title={`Cumul depuis le début — Naissances sexuées : ${sexualBirths.toLocaleString('fr-FR')} · Asexuées : ${asexualBirths.toLocaleString('fr-FR')}`}
             >
               <span className="text-slate-500">SEX </span>
               <span className="font-semibold text-pink-300">{sexualPct}%</span>

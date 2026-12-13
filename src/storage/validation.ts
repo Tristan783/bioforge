@@ -167,6 +167,24 @@ export function validateSerializedWorld(raw: unknown): SerializedWorldState {
     }
   }
 
+  if (raw.events !== undefined) {
+    const ev = raw.events;
+    if (
+      !isRecord(ev) ||
+      !isFiniteNumber(ev.nextEventId) ||
+      !isFiniteNumber(ev.lastRandomEventTick) ||
+      (ev.randomEventsMode !== 'off' &&
+        ev.randomEventsMode !== 'rare' &&
+        ev.randomEventsMode !== 'frequent') ||
+      !Array.isArray(ev.activeEvents) ||
+      !Array.isArray(ev.craters) ||
+      !Array.isArray(ev.markers) ||
+      !Array.isArray(ev.shockwaves)
+    ) {
+      throw new Error("Données d'événements climatiques corrompues dans la sauvegarde.");
+    }
+  }
+
   return {
     ...(raw as unknown as SerializedWorldState),
     config,

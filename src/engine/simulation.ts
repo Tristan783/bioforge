@@ -2,21 +2,25 @@ import {
   DEFAULT_SIMULATION_CONFIG,
   SAVE_FORMAT_VERSION,
   resolveConfigDimensions,
+  type ClimateModifiers,
   type DietCounts,
+  type RandomEventsMode,
   type SeasonState,
   type SerializedWorldState,
   type SimulationConfig,
   type SimulationSnapshot,
   type SimulationSpeed,
   type TerrainData,
+  type TriggerableEventType,
 } from '../shared/types';
 import { CreatureSystem } from './creatures';
+import { EventSystem, type MeteorTriggerOutcome } from './events';
 import { HistoryTracker } from './history';
 import { PheromoneGrid } from './pheromones';
 import { PlantSystem } from './plants';
 import { SeededRng } from './rng';
 import { getSeasonState } from './seasons';
-import { generateTerrain } from './terrain';
+import { carveMeteorCrater, generateTerrain, recomputeDynamicTerrain } from './terrain';
 
 const PLANT_UPDATE_INTERVAL = 4;
 
@@ -30,13 +34,21 @@ export class Simulation {
   private config: SimulationConfig;
   private rng: SeededRng;
   private terrainData: TerrainData;
+  private baseElevation: Float32Array;
+  private baseTemperature: Float32Array;
+  private baseHumidity: Float32Array;
   private seasonState: SeasonState;
   private plants: PlantSystem;
   private pheromones: PheromoneGrid;
   private creatures: CreatureSystem;
+  private events = new EventSystem();
   private history = new HistoryTracker();
   private tickCount = 0;
   private heartbeatPhase = 0;
+  private _terrainRevision = 0;
+  private lastAppliedSeaLevel = 0;
+  private lastAppliedHumidityDelta = 0;
+  private lastAppliedTempDelta = 0;
   private selectedCreatureId: number | null = null;
   private observatoryOpen = false;
 
@@ -44,6 +56,10 @@ export class Simulation {
     this.config = resolveConfigDimensions(config, DEFAULT_SIMULATION_CONFIG);
     this.rng = new SeededRng(this.config.seed);
     this.terrainData = generateTerrain(this.config);
+    this.baseElevation = new Float32Array(this.terrainData.elevation);
+    this.baseTemperature = new Float32Array(this.terrainData.temperature);
+    this.baseHumidity = new Float32Array(this.terrainData.humidity);
+    this.lastAppliedSeaLevel = this.config.seaLevel;
     this.seasonState = getSeasonState(0, this.config.seasonIntensity);
     this.plants = new PlantSystem(
       this.terrainData,
@@ -67,6 +83,18 @@ export class Simulation {
 
   get terrain(): TerrainData {
     return this.terrainData;
+  }
+
+  get terrainRevision(): number {
+    return this._terrainRevision;
+  }
+
+  get randomEventsMode(): RandomEventsMode {
+    return this.events.mode;
+  }
+
+  get climateModifiers(): ClimateModifiers {
+    return this.events.getModifiers(this.tickCount, this.config.seaLevel, this._terrainRevision);
   }
 
   get season(): SeasonState {
@@ -109,6 +137,93 @@ export class Simulation {
     this.observatoryOpen = open;
   }
 
+  setRandomEventsMode(mode: RandomEventsMode): void {
+    this.events.setRandomEventsMode(mode);
+  }
+
+  clearEvents(): void {
+    this.events.clearActiveEvents(this.tickCount);
+    const modifiers = this.events.getModifiers(
+      this.tickCount,
+      this.config.seaLevel,
+      this._terrainRevision,
+    );
+    this.updateEffectiveSeason(modifiers);
+    this.syncDynamicTerrain(modifiers, true);
+  }
+
+  triggerEvent(eventType: TriggerableEventType, x?: number, y?: number): void {
+    const outcome = this.events.triggerEvent(
+      eventType,
+      this.tickCount,
+      this.rng,
+      this.terrainData,
+      x,
+      y,
+    );
+    if (outcome) {
+      this.applyMeteorOutcome(outcome);
+    }
+    const modifiers = this.events.getModifiers(
+      this.tickCount,
+      this.config.seaLevel,
+      this._terrainRevision,
+    );
+    this.updateEffectiveSeason(modifiers);
+    this.syncDynamicTerrain(modifiers, outcome !== null);
+  }
+
+  private applyMeteorOutcome(outcome: MeteorTriggerOutcome): void {
+    carveMeteorCrater(
+      this.baseElevation,
+      this.terrainData,
+      outcome.x,
+      outcome.y,
+      outcome.radius,
+      outcome.depth,
+    );
+    this.plants.clearInRadius(outcome.x, outcome.y, outcome.radius * 1.05);
+    this.creatures.applyMeteorImpact(
+      this.terrainData,
+      outcome.x,
+      outcome.y,
+      outcome.radius,
+      this.tickCount,
+    );
+  }
+
+  private updateEffectiveSeason(modifiers: ClimateModifiers): void {
+    const base = getSeasonState(this.tickCount, this.config.seasonIntensity);
+    this.seasonState = {
+      ...base,
+      temperatureOffset: base.temperatureOffset + modifiers.tempDelta,
+      growthFactor: Math.min(1.25, Math.max(0.05, base.growthFactor * modifiers.plantGrowthMult)),
+    };
+  }
+
+  private syncDynamicTerrain(modifiers: ClimateModifiers, force = false): void {
+    const seaDiff = Math.abs(modifiers.effectiveSeaLevel - this.lastAppliedSeaLevel);
+    const humDiff = Math.abs(modifiers.humidityDelta - this.lastAppliedHumidityDelta);
+    const tempDiff = Math.abs(modifiers.tempDelta - this.lastAppliedTempDelta);
+
+    if (!force && seaDiff < 0.005 && humDiff < 0.035 && tempDiff < 1.5) {
+      return;
+    }
+
+    recomputeDynamicTerrain(
+      this.terrainData,
+      this.baseTemperature,
+      this.baseHumidity,
+      modifiers.tempDelta,
+      modifiers.humidityDelta,
+      modifiers.effectiveSeaLevel,
+    );
+    this.lastAppliedSeaLevel = modifiers.effectiveSeaLevel;
+    this.lastAppliedHumidityDelta = modifiers.humidityDelta;
+    this.lastAppliedTempDelta = modifiers.tempDelta;
+    this._terrainRevision += 1;
+  }
+
   private recordHistoryPoint(force = false): void {
     if (!force && this.tickCount % this.history.interval !== 0) return;
 
@@ -136,10 +251,47 @@ export class Simulation {
   /** Fait avancer la simulation d'un pas de temps fixe (1 tick). */
   step(): void {
     this.tickCount += 1;
-    this.seasonState = getSeasonState(this.tickCount, this.config.seasonIntensity);
+
+    const randomMeteor = this.events.update(this.tickCount, this.rng, this.terrainData);
+    if (randomMeteor) {
+      this.applyMeteorOutcome(randomMeteor);
+    }
+
+    const modifiers = this.events.getModifiers(
+      this.tickCount,
+      this.config.seaLevel,
+      this._terrainRevision,
+    );
+    this.updateEffectiveSeason(modifiers);
+    this.syncDynamicTerrain(modifiers, randomMeteor !== null);
+
+    if (this.events.hasActiveTsunami()) {
+      const worldW = this.config.worldWidth;
+      const worldH = this.config.worldHeight;
+      this.creatures.applyTsunami(
+        this.terrainData,
+        (x, y) => this.events.sampleActiveTsunamis(x, y, worldW, worldH),
+        modifiers.effectiveSeaLevel,
+        this.tickCount,
+      );
+      if (this.tickCount % PLANT_UPDATE_INTERVAL === 0) {
+        this.plants.applyTsunami(
+          this.terrainData,
+          (x, y) => this.events.sampleActiveTsunamis(x, y, worldW, worldH).strength,
+          modifiers.effectiveSeaLevel,
+          this.rng,
+        );
+      }
+    }
 
     if (this.tickCount % PLANT_UPDATE_INTERVAL === 0) {
-      this.plants.update(this.terrainData, this.rng, this.seasonState, PLANT_UPDATE_INTERVAL);
+      this.plants.update(
+        this.terrainData,
+        this.rng,
+        this.seasonState,
+        PLANT_UPDATE_INTERVAL,
+        modifiers,
+      );
       this.pheromones.update();
     }
 
@@ -151,6 +303,7 @@ export class Simulation {
       this.seasonState,
       this.config,
       this.tickCount,
+      modifiers,
     );
 
     this.recordHistoryPoint(false);
@@ -180,17 +333,32 @@ export class Simulation {
     }
 
     this.config = next;
-    this.seasonState = getSeasonState(this.tickCount, this.config.seasonIntensity);
+    const modifiers = this.events.getModifiers(
+      this.tickCount,
+      this.config.seaLevel,
+      this._terrainRevision,
+    );
+    this.updateEffectiveSeason(modifiers);
     return false;
   }
 
   /** Réinitialise la simulation et régénère terrain, plantes, créatures et lignées. */
   reset(nextConfig?: Partial<SimulationConfig>): void {
+    const prevMode = this.events.mode;
     this.config = resolveConfigDimensions(nextConfig ?? {}, this.config);
     this.rng = new SeededRng(this.config.seed);
     this.terrainData = generateTerrain(this.config);
+    this.baseElevation = new Float32Array(this.terrainData.elevation);
+    this.baseTemperature = new Float32Array(this.terrainData.temperature);
+    this.baseHumidity = new Float32Array(this.terrainData.humidity);
     this.tickCount = 0;
     this.selectedCreatureId = null;
+    this.events.reset();
+    this.events.setRandomEventsMode(prevMode);
+    this.lastAppliedSeaLevel = this.config.seaLevel;
+    this.lastAppliedHumidityDelta = 0;
+    this.lastAppliedTempDelta = 0;
+    this._terrainRevision += 1;
     this.seasonState = getSeasonState(0, this.config.seasonIntensity);
     this.plants = new PlantSystem(
       this.terrainData,
@@ -222,6 +390,7 @@ export class Simulation {
       ? {
           history: this.history.getPoints(),
           species: this.creatures.speciesRegistry.getSummaries(),
+          eventMarkers: this.events.markerList.map((m) => ({ ...m })),
         }
       : null;
 
@@ -250,6 +419,8 @@ export class Simulation {
       pheromoneCols: this.pheromones.cols,
       pheromoneRows: this.pheromones.rows,
       pheromoneBuffer: headlessActive ? new Uint8Array(0) : this.pheromones.packBuffer(),
+      climate: this.events.getModifiers(this.tickCount, this.config.seaLevel, this._terrainRevision),
+      randomEventsMode: this.events.mode,
       headlessActive,
       advanceRemainingTicks,
       selectedCreature,
@@ -282,6 +453,12 @@ export class Simulation {
         sexual: this.creatures.sexualBirths,
         asexual: this.creatures.asexualBirths,
       },
+      events: {
+        ...this.events.serialize(),
+        appliedSeaLevel: this.lastAppliedSeaLevel,
+        appliedHumidityDelta: this.lastAppliedHumidityDelta,
+        appliedTempDelta: this.lastAppliedTempDelta,
+      },
     };
   }
 
@@ -291,10 +468,44 @@ export class Simulation {
     this.rng = new SeededRng(this.config.seed);
     this.rng.setState(state.rngState);
     this.terrainData = generateTerrain(this.config);
+    this.baseElevation = new Float32Array(this.terrainData.elevation);
+    this.baseTemperature = new Float32Array(this.terrainData.temperature);
+    this.baseHumidity = new Float32Array(this.terrainData.humidity);
     this.tickCount = state.tick;
     this.heartbeatPhase = state.heartbeatPhase;
     this.selectedCreatureId = null;
-    this.seasonState = getSeasonState(this.tickCount, this.config.seasonIntensity);
+
+    this.events.restore(state.events);
+    for (const crater of this.events.craterList) {
+      carveMeteorCrater(
+        this.baseElevation,
+        this.terrainData,
+        crater.x,
+        crater.y,
+        crater.radius,
+        crater.depth,
+      );
+    }
+
+    this.lastAppliedSeaLevel = state.events?.appliedSeaLevel ?? this.config.seaLevel;
+    this.lastAppliedHumidityDelta = state.events?.appliedHumidityDelta ?? 0;
+    this.lastAppliedTempDelta = state.events?.appliedTempDelta ?? 0;
+    recomputeDynamicTerrain(
+      this.terrainData,
+      this.baseTemperature,
+      this.baseHumidity,
+      this.lastAppliedTempDelta,
+      this.lastAppliedHumidityDelta,
+      this.lastAppliedSeaLevel,
+    );
+    this._terrainRevision += 1;
+
+    const modifiers = this.events.getModifiers(
+      this.tickCount,
+      this.config.seaLevel,
+      this._terrainRevision,
+    );
+    this.updateEffectiveSeason(modifiers);
 
     this.plants.restore(state.plants, this.terrainData, this.config.mapSize);
     this.pheromones = new PheromoneGrid(this.config.worldWidth, this.config.worldHeight);

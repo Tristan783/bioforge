@@ -3,6 +3,7 @@ import { Dna, GitBranch, TrendingUp, X } from 'lucide-react';
 import { GENOME_BOUNDS } from '../engine/genome';
 import {
   TICKS_PER_YEAR,
+  type EventHistoryMarker,
   type HistoryPoint,
   type SpeciesSummary,
 } from '../shared/types';
@@ -14,6 +15,7 @@ interface ObservatoryModalProps {
   currentTick: number;
   history: HistoryPoint[];
   species: SpeciesSummary[];
+  eventMarkers: EventHistoryMarker[];
   sexualBirthCount: number;
   asexualBirthCount: number;
   onClose: () => void;
@@ -32,11 +34,13 @@ function MultiLineSvgChart({
   series,
   maxValue,
   yLabel,
+  eventMarkers,
 }: {
   ticks: number[];
   series: LineSeries[];
   maxValue: number;
   yLabel: string;
+  eventMarkers: EventHistoryMarker[];
 }) {
   if (ticks.length < 2) {
     return (
@@ -64,6 +68,7 @@ function MultiLineSvgChart({
 
   const yTicks = [0, 0.25, 0.5, 0.75, 1];
   const xTicks = [0, 0.25, 0.5, 0.75, 1];
+  const visibleMarkers = eventMarkers.filter((m) => m.endTick >= minTick && m.startTick <= maxTick);
 
   return (
     <div className="space-y-3">
@@ -71,6 +76,49 @@ function MultiLineSvgChart({
         viewBox={`0 0 ${width} ${height}`}
         className="w-full rounded-xl border border-slate-800 bg-slate-950/70"
       >
+        {/* Bandes & marqueurs de crises climatiques */}
+        {visibleMarkers.map((m, idx) => {
+          const clampedStart = Math.max(minTick, m.startTick);
+          const clampedEnd = Math.min(maxTick, Math.max(clampedStart, m.endTick));
+          const x1 = toX(clampedStart);
+          const x2 = toX(clampedEnd);
+          const bandW = Math.max(2, x2 - x1);
+          const labelY = padT + 11 + (idx % 2) * 11;
+          return (
+            <g key={`marker-${m.id}`}>
+              <title>
+                {m.label} — An {(m.startTick / TICKS_PER_YEAR + 1).toFixed(1)}
+              </title>
+              <rect
+                x={x1}
+                y={padT}
+                width={bandW}
+                height={plotH}
+                fill={m.color}
+                fillOpacity={0.08}
+              />
+              <line
+                x1={x1}
+                y1={padT}
+                x2={x1}
+                y2={padT + plotH}
+                stroke={m.color}
+                strokeOpacity={0.65}
+                strokeWidth={1.2}
+                strokeDasharray="3 3"
+              />
+              <text
+                x={Math.min(width - padR - 46, x1 + 3)}
+                y={labelY}
+                fill={m.color}
+                className="font-mono text-[8.5px] font-semibold"
+              >
+                {m.label}
+              </text>
+            </g>
+          );
+        })}
+
         {/* Grille horizontale */}
         {yTicks.map((ratio) => {
           const y = padT + plotH * (1 - ratio);
@@ -150,6 +198,21 @@ function MultiLineSvgChart({
           </div>
         ))}
       </div>
+
+      {visibleMarkers.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-800/80 bg-slate-950/50 px-3 py-1.5 text-[11px]">
+          <span className="text-slate-400">Crises enregistrées :</span>
+          {visibleMarkers.map((m) => (
+            <span
+              key={`legend-${m.id}`}
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-800 bg-slate-900/90 px-2 py-0.5 font-mono text-[10px] text-slate-200"
+            >
+              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: m.color }} />
+              {m.label} (An {(m.startTick / TICKS_PER_YEAR + 1).toFixed(1)})
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -380,6 +443,7 @@ export function ObservatoryModal({
   currentTick,
   history,
   species,
+  eventMarkers,
   sexualBirthCount,
   asexualBirthCount,
   onClose,
@@ -493,7 +557,7 @@ export function ObservatoryModal({
             {totalBirths > 0 && (
               <span
                 className="rounded-md bg-pink-500/15 px-2 py-0.5 font-mono text-[11px] text-pink-300 ring-1 ring-pink-500/30"
-                title={`Sexuées : ${sexualBirthCount.toLocaleString('fr-FR')} · Asexuées : ${asexualBirthCount.toLocaleString('fr-FR')}`}
+                title={`Cumul depuis le début — Sexuées : ${sexualBirthCount.toLocaleString('fr-FR')} · Asexuées : ${asexualBirthCount.toLocaleString('fr-FR')}`}
               >
                 Sexuée {sexualPct}% ({sexualBirthCount.toLocaleString('fr-FR')}/
                 {totalBirths.toLocaleString('fr-FR')})
@@ -560,6 +624,7 @@ export function ObservatoryModal({
               series={populationSeries}
               maxValue={maxPop}
               yLabel="Effectifs"
+              eventMarkers={eventMarkers}
             />
           )}
           {tab === 'genetics' && (
@@ -568,6 +633,7 @@ export function ObservatoryModal({
               series={geneticsSeries}
               maxValue={100}
               yLabel="Échelle normalisée (%)"
+              eventMarkers={eventMarkers}
             />
           )}
           {tab === 'phylogeny' && (

@@ -1,4 +1,4 @@
-# BioForge — Feuille de Route (Steps 0 → 9)
+# BioForge — Feuille de Route (Steps 0 → 10)
 
 Ce document découpe la construction de **BioForge** en étapes progressives. Chaque étape apporte un **résultat concret, visible et testable** avant de passer à la suivante.
 
@@ -170,10 +170,29 @@ Ce document découpe la construction de **BioForge** en étapes progressives. Ch
 
 ---
 
+## Step 10 — Événements climatiques & Catastrophes *(Terminé)*
+
+**Objectif :** Soumettre un écosystème mature à des crises environnementales progressives (manuelles ou aléatoires rares), observer la résilience des espèces et lire l'impact évolutif dans l'Observatoire.
+
+- [x] **Panneau « Événements » & crises progressives temporaires (1 à 3 ans, cumulables)** :
+  - **Ère glaciaire** : refroidissement progressif global (`-10 °C`), avancée de la neige et pression thermique sur les espèces terrestres et marines non adaptées au froid.
+  - **Sécheresse / Canicule** : réchauffement (`+7 °C`) et baisse d'humidité desséchant les plaines/forêts vers le désert tout en préservant des zones refuges.
+  - **Montée / Baisse des eaux & Marée douce** : variation progressive du niveau de la mer (`seaLevel`) + marée naturelle continue (`±1,4 %`) et événement **Tsunami** côtier.
+  - Sélecteur **Événements aléatoires** (`Désactivé / Rares / Fréquents`, sur *Rares* par défaut) et bandeau discret des crises actives avec temps restant.
+- [x] **Impact de météore (ciblage au clic ou aléatoire)** :
+  - Mode viseur sur la carte (ou impact aléatoire) creusant un vrai cratère sur le terrain, détruisant la flore/faune locale (avec carcasses), déclenchant un bref **hiver d'impact** et un **tsunami radial** en cas d'impact océanique.
+- [x] **Rendu, Observatoire scientifique & équilibrage sexué** :
+  - Effets visuels sur la carte (teinte sèche/givrée dynamique, recalcul de la couche terrain, onde d'impact et vagues de tsunami animées).
+  - **Marqueurs de crises** verticaux sur les courbes temporelles de `ObservatoryModal` pour relier chaque effondrement/rebond des espèces à l'événement correspondant.
+  - Compatibilité sexuelle inter-espèces élargie et repli asexué coûteux/rare portant le taux de reproduction sexuée à 80–99 %.
+
+**Critère de validation :** On peut déclencher chaque crise manuellement (ou via l'aléatoire), cibler un météore au clic, voir le terrain/climat réagir en direct et retrouver les marqueurs d'événements sur les courbes de l'Observatoire.
+
+---
+
 ## Idées post-v1 (Extensions futures)
 
 Conservées pour plus tard (voir section 6 de [SPEC.md](./SPEC.md)) :
 - Mémoire récurrente dans les cerveaux
 - Pathogènes / maladies
-- Panneau d'événements climatiques (sécheresse, ère glaciaire, météore)
 - Export timelapse

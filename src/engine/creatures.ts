@@ -3,6 +3,7 @@ import {
   CARCASS_STRIDE,
   CREATURE_STRIDE,
   MAP_SIZE_DIMENSIONS,
+  type ClimateModifiers,
   type DietCounts,
   type InspectedCreatureDetail,
   type SeasonState,
@@ -31,7 +32,6 @@ import {
   cloneGenome,
   createInitialGenome,
   crossoverGenome,
-  genomeDistance,
   mutateGenome,
   type Genome,
 } from './genome';
@@ -39,7 +39,7 @@ import type { PheromoneGrid } from './pheromones';
 import type { PlantSystem } from './plants';
 import type { SeededRng } from './rng';
 import { SpatialGrid } from './spatialGrid';
-import { SPECIATION_THRESHOLD, SpeciesRegistry } from './species';
+import { SpeciesRegistry } from './species';
 
 export interface Creature {
   id: number;
@@ -391,10 +391,15 @@ export class CreatureSystem {
     season: SeasonState,
     config: SimulationConfig,
     tick: number,
+    climate?: ClimateModifiers,
   ): void {
     const worldW = terrain.cols * terrain.cellSize;
     const worldH = terrain.rows * terrain.cellSize;
     const margin = terrain.cellSize * 1.5;
+    const climateTempDelta = climate?.tempDelta ?? 0;
+    const seasonalOnly = season.temperatureOffset - climateTempDelta;
+    const hasImpactWinter =
+      climate?.activeEvents.some((ev) => ev.type === 'impact_winter') ?? false;
 
     // 1. Indexation spatiale (plantes, carcasses, créatures)
     this.plantGrid.clear();
@@ -851,14 +856,21 @@ export class CreatureSystem {
       const visionCost = 0.00003 * (g.visionRange / 72);
       const isWaterBiome = currentBiome === BiomeId.DeepWater || currentBiome === BiomeId.ShallowWater;
       const effectiveLocalTemp = isWaterBiome
-        ? terrain.temperature[cellIdx] + season.temperatureOffset * 0.3
+        ? terrain.temperature[cellIdx] + seasonalOnly * 0.3 + climateTempDelta * 0.7
         : localTemp;
       const tempGap = Math.max(0, Math.abs(effectiveLocalTemp - g.optimalTemp) - 7);
       const coldRestRelief =
         effectiveLocalTemp < g.optimalTemp
           ? 1 - 0.4 * Math.max(0, 1 - speedRatio / 0.35)
           : 1;
-      const thermalCost = tempGap * 0.000032 * coldRestRelief;
+      const crisisThermalMult = isWaterBiome && Math.abs(climateTempDelta) >= 6 ? 1.38 : 1.0;
+      const thermalCost = tempGap * 0.000032 * coldRestRelief * crisisThermalMult;
+      const marineCrisisStress =
+        isWaterBiome && (hasImpactWinter || Math.abs(climateTempDelta) >= 8)
+          ? (Math.max(0, Math.abs(climateTempDelta) - 7) * 0.000028 +
+              (hasImpactWinter ? 0.0001 : 0)) *
+            c.maxEnergy
+          : 0;
 
       let pheroEmitCost = 0;
       const greenEmit = emitGreenOut > 0.55 ? (emitGreenOut - 0.55) * 0.45 : 0;
@@ -868,27 +880,28 @@ export class CreatureSystem {
         pheroEmitCost = (greenEmit + redEmit) * 0.00004;
       }
 
-      c.energy -= baseCost + moveCost + visionCost + thermalCost + pheroEmitCost;
+      c.energy -= baseCost + moveCost + visionCost + thermalCost + marineCrisisStress + pheroEmitCost;
 
-      // 10. Reproduction hybride r/K : crossover sexué prioritaire si partenaire compatible proche, sinon repli asexué
+      // 10. Reproduction hybride r/K : crossover sexué prioritaire (y compris espèces proches) vs repli asexué rare
       const sizeReproScale = 0.75 + Math.pow(g.size / 4.8, 1.45) * 0.55;
-      const reproThreshold = c.maxEnergy * (0.62 + g.diet * 0.06);
-      const fallbackThreshold = c.maxEnergy * (0.76 + g.diet * 0.03);
+      const reproThreshold = c.maxEnergy * (0.54 + g.diet * 0.05);
+      const fallbackThreshold = c.maxEnergy * Math.min(0.98, 0.95 + g.diet * 0.02);
       const cooldownTicks = Math.round((270 + g.diet * 380) * sizeReproScale);
 
       if (
         c.energy >= reproThreshold &&
         c.reproCooldown <= 0 &&
         creatures.length < this.maxCreatures &&
-        (reproOut > 0.0 || c.energy >= fallbackThreshold)
+        (reproOut > -0.35 || c.energy >= fallbackThreshold)
       ) {
-        // Chercher un partenaire compatible (barrière d'espèce stricte) à proximité
+        // Chercher un partenaire compatible : même espèce ou espèce proche (sauf grand écart morpho/écologique)
         let mate: Creature | null = null;
-        let bestMateDistSq = (g.size * 2.6 + 18) * (g.size * 2.6 + 18);
-        const mMinCol = Math.max(0, Math.floor((c.x - 36) / cGridCell));
-        const mMaxCol = Math.min(cGridCols - 1, Math.floor((c.x + 36) / cGridCell));
-        const mMinRow = Math.max(0, Math.floor((c.y - 36) / cGridCell));
-        const mMaxRow = Math.min(cGridRows - 1, Math.floor((c.y + 36) / cGridCell));
+        const mateRadius = g.size * 7.5 + 85 + (isWaterBiome ? 25 : 0);
+        let bestMateDistSq = mateRadius * mateRadius;
+        const mMinCol = Math.max(0, Math.floor((c.x - mateRadius) / cGridCell));
+        const mMaxCol = Math.min(cGridCols - 1, Math.floor((c.x + mateRadius) / cGridCell));
+        const mMinRow = Math.max(0, Math.floor((c.y - mateRadius) / cGridCell));
+        const mMaxRow = Math.min(cGridRows - 1, Math.floor((c.y + mateRadius) / cGridCell));
 
         for (let row = mMinRow; row <= mMaxRow; row += 1) {
           const rowOff = row * cGridCols;
@@ -898,9 +911,9 @@ export class CreatureSystem {
               const other = creatures[bucket[b]];
               if (
                 other === c ||
-                other.energy < other.maxEnergy * 0.52 ||
+                other.energy < other.maxEnergy * 0.42 ||
                 other.reproCooldown > 0 ||
-                other.lastOutputs[BrainOutput.Reproduce] <= -0.25
+                other.lastOutputs[BrainOutput.Reproduce] <= -0.75
               ) {
                 continue;
               }
@@ -910,7 +923,9 @@ export class CreatureSystem {
               if (d2 >= bestMateDistSq) continue;
               const compatible =
                 other.speciesId === c.speciesId ||
-                genomeDistance(g, other.genome) < SPECIATION_THRESHOLD;
+                (Math.abs(g.size - other.genome.size) <= 2.4 &&
+                  Math.abs(g.diet - other.genome.diet) <= 0.48 &&
+                  Math.abs(g.aquatic - other.genome.aquatic) <= 0.48);
               if (compatible) {
                 bestMateDistSq = d2;
                 mate = other;
@@ -926,14 +941,14 @@ export class CreatureSystem {
         let baseGeneration = c.generation;
 
         if (mate) {
-          // Crossover sexué : coût énergétique partagé entre les deux parents
-          const contribA = c.energy * 0.26;
-          const contribB = mate.energy * 0.26;
+          // Crossover sexué : coût énergétique partagé et avantageux
+          const contribA = c.energy * 0.27;
+          const contribB = mate.energy * 0.27;
           childEnergy = contribA + contribB;
-          c.energy *= 0.7;
-          mate.energy *= 0.7;
+          c.energy *= 0.72;
+          mate.energy *= 0.72;
           c.reproCooldown = cooldownTicks;
-          mate.reproCooldown = Math.round(cooldownTicks * 0.9);
+          mate.reproCooldown = Math.round(cooldownTicks * 0.85);
           c.offspringCount += 1;
           mate.offspringCount += 1;
 
@@ -942,15 +957,19 @@ export class CreatureSystem {
           baseSpeciesId = c.energy >= mate.energy ? c.speciesId : mate.speciesId;
           baseGeneration = Math.max(c.generation, mate.generation);
           this.sexualBirthCount += 1;
-        } else if (c.energy >= fallbackThreshold) {
-          // Repli asexué d'urgence uniquement pour un individu isolé qui déborde d'énergie
-          childEnergy = c.energy * 0.43;
-          c.energy *= 0.52;
-          c.reproCooldown = cooldownTicks;
+        } else if (
+          c.energy >= fallbackThreshold &&
+          rng.next() < (creatures.length < 16 ? 0.05 : 0.0018)
+        ) {
+          // Repli asexué d'urgence rare et coûteux : moteur pionnier de spéciation si aucun partenaire
+          childEnergy = c.energy * 0.32;
+          c.energy *= 0.36;
+          c.reproCooldown = Math.round(cooldownTicks * 2.4);
           c.offspringCount += 1;
 
-          childGenome = mutateGenome(g, config.mutationRate, config.mutationStrength, rng);
-          childBrain = mutateBrain(c.brain, config.mutationRate, config.mutationStrength, rng);
+          const exploreStrength = Math.min(0.6, config.mutationStrength * 1.35);
+          childGenome = mutateGenome(g, config.mutationRate, exploreStrength, rng);
+          childBrain = mutateBrain(c.brain, config.mutationRate, exploreStrength, rng);
           this.asexualBirthCount += 1;
         }
 
@@ -1256,5 +1275,149 @@ export class CreatureSystem {
     }));
 
     this.refreshMetrics(tick);
+  }
+
+  /**
+   * Applique les effets d'un impact de météore :
+   * - mort instantanée + carcasses dans le cœur du cratère (<= 0.85 * radius)
+   * - souffle et blessures dans la couronne périphérique (<= 1.35 * radius)
+   */
+  applyMeteorImpact(
+    terrain: TerrainData,
+    x: number,
+    y: number,
+    radius: number,
+    tick: number,
+  ): number {
+    const worldW = terrain.cols * terrain.cellSize;
+    const worldH = terrain.rows * terrain.cellSize;
+    const margin = terrain.cellSize * 1.5;
+    const innerR = radius * 0.72;
+    const outerR = radius * 1.3;
+    const outerR2 = outerR * outerR;
+
+    const creatures = this.creatures;
+    let writeIdx = 0;
+    let killed = 0;
+
+    for (let i = 0; i < creatures.length; i += 1) {
+      const c = creatures[i];
+      const dx = c.x - x;
+      const dy = c.y - y;
+      const d2 = dx * dx + dy * dy;
+
+      if (d2 <= outerR2) {
+        const dist = Math.sqrt(d2);
+        if (dist <= innerR) {
+          const carcassEnergy = Math.max(0.12, c.energy * 0.55 + 0.14 * (c.genome.size / 5.0));
+          this.carcasses.push({
+            x: c.x,
+            y: c.y,
+            energy: carcassEnergy,
+            maxEnergy: carcassEnergy,
+          });
+          killed += 1;
+          continue;
+        }
+
+        // Onde de choc périphérique : blessure + projection radiale
+        c.energy -= c.maxEnergy * 0.25;
+        if (c.energy <= 0) {
+          const carcassEnergy = 0.14 * (c.genome.size / 5.0);
+          this.carcasses.push({
+            x: c.x,
+            y: c.y,
+            energy: carcassEnergy,
+            maxEnergy: carcassEnergy,
+          });
+          killed += 1;
+          continue;
+        }
+        const push = ((outerR - dist) / Math.max(1, outerR - innerR)) * 18;
+        const nx = dist > 1e-4 ? dx / dist : 1;
+        const ny = dist > 1e-4 ? dy / dist : 0;
+        c.x = Math.min(worldW - margin, Math.max(margin, c.x + nx * push));
+        c.y = Math.min(worldH - margin, Math.max(margin, c.y + ny * push));
+      }
+
+      creatures[writeIdx++] = c;
+    }
+
+    creatures.length = writeIdx;
+    if (killed > 0) {
+      this.refreshMetrics(tick);
+    }
+    return killed;
+  }
+
+  /**
+   * Pousse et blesse les créatures prises dans la vague d'un tsunami :
+   * - basses terres : fort impact sur les terrestres
+   * - zone côtière peu profonde : déferlement violent bousculant poissons et amphibiens
+   * - eau profonde (crête du front) : turbulence modérée et dérive des bancs
+   */
+  applyTsunami(
+    terrain: TerrainData,
+    sampleWave: (x: number, y: number) => { strength: number; pushX: number; pushY: number },
+    effectiveSeaLevel: number,
+    tick: number,
+  ): number {
+    const worldW = terrain.cols * terrain.cellSize;
+    const worldH = terrain.rows * terrain.cellSize;
+    const margin = terrain.cellSize * 1.5;
+    const maxLandElev = effectiveSeaLevel + 0.14;
+    const minShallowElev = effectiveSeaLevel - 0.14;
+
+    const creatures = this.creatures;
+    let writeIdx = 0;
+    let killed = 0;
+
+    for (let i = 0; i < creatures.length; i += 1) {
+      const c = creatures[i];
+      const cellIdx = getCellIndexAt(terrain, c.x, c.y);
+      const elev = terrain.elevation[cellIdx];
+
+      if (elev < maxLandElev) {
+        const wave = sampleWave(c.x, c.y);
+        if (wave.strength > 0.05) {
+          const pushDist = wave.strength * (2.6 + (1 - c.genome.aquatic * 0.45) * 2.2);
+          c.x = Math.min(worldW - margin, Math.max(margin, c.x + wave.pushX * pushDist));
+          c.y = Math.min(worldH - margin, Math.max(margin, c.y + wave.pushY * pushDist));
+
+          let damage = 0;
+          if (elev >= effectiveSeaLevel && c.genome.aquatic < 0.55) {
+            const landVuln = 1 - c.genome.aquatic / 0.55;
+            damage = wave.strength * landVuln * 0.0065 * c.maxEnergy;
+          } else if (elev >= minShallowElev && wave.strength > 0.2) {
+            damage = wave.strength * 0.0045 * c.maxEnergy;
+          } else if (elev < minShallowElev && wave.strength > 0.35) {
+            damage = wave.strength * 0.0015 * c.maxEnergy;
+          }
+
+          if (damage > 0) {
+            c.energy -= damage;
+            if (c.energy <= 0) {
+              const carcassEnergy = 0.12 * (c.genome.size / 5.0);
+              this.carcasses.push({
+                x: c.x,
+                y: c.y,
+                energy: carcassEnergy,
+                maxEnergy: carcassEnergy,
+              });
+              killed += 1;
+              continue;
+            }
+          }
+        }
+      }
+
+      creatures[writeIdx++] = c;
+    }
+
+    creatures.length = writeIdx;
+    if (killed > 0) {
+      this.refreshMetrics(tick);
+    }
+    return killed;
   }
 }

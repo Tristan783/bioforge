@@ -17,6 +17,7 @@ export interface RendererCallbacks {
   onHoverCell?: (cell: HoveredCellInfo | null) => void;
   onSelectCreature?: (creatureId: number | null) => void;
   onBreakFollow?: () => void;
+  onMeteorTargetClick?: (worldX: number, worldY: number) => void;
 }
 
 const SEASON_CACHE_BUCKETS = 48;
@@ -41,9 +42,14 @@ export class CanvasRenderer {
   private viewMode: TerrainViewMode = 'biome';
   private lastSeasonBucket = -1;
   private lastSeasonIntensity = -1;
+  private lastClimateTempBucket = 0;
+  private lastClimateHumBucket = 0;
+  private lastImpactWinter = false;
 
   private selectedCreatureId: number | null = null;
   private followSelected = false;
+  private meteorTargetMode = false;
+  private hoverWorldPos: { x: number; y: number } | null = null;
   private overlays: ObservationOverlays = {
     vision: 'selected',
     trails: false,
@@ -102,6 +108,13 @@ export class CanvasRenderer {
     this.followSelected = follow;
   }
 
+  setMeteorTargetMode(active: boolean): void {
+    this.meteorTargetMode = active;
+    if (!this.isDragging) {
+      this.canvas.style.cursor = active ? 'crosshair' : 'grab';
+    }
+  }
+
   setSnapshot(snapshot: SimulationSnapshot): void {
     this.snapshot = snapshot;
 
@@ -131,14 +144,33 @@ export class CanvasRenderer {
       if (this.terrain && (this.viewMode === 'biome' || this.viewMode === 'temperature')) {
         const bucket = Math.floor(snapshot.season.yearProgress * SEASON_CACHE_BUCKETS);
         const intensity = snapshot.config.seasonIntensity;
-        if (bucket !== this.lastSeasonBucket || intensity !== this.lastSeasonIntensity) {
+        const tempBucket = Math.round(snapshot.climate.tempDelta);
+        const humBucket = Math.round(snapshot.climate.humidityDelta * 20);
+        const impactWinter = snapshot.climate.activeEvents.some(
+          (ev) => ev.type === 'impact_winter',
+        );
+        if (
+          bucket !== this.lastSeasonBucket ||
+          intensity !== this.lastSeasonIntensity ||
+          tempBucket !== this.lastClimateTempBucket ||
+          humBucket !== this.lastClimateHumBucket ||
+          impactWinter !== this.lastImpactWinter
+        ) {
           this.lastSeasonBucket = bucket;
           this.lastSeasonIntensity = intensity;
+          this.lastClimateTempBucket = tempBucket;
+          this.lastClimateHumBucket = humBucket;
+          this.lastImpactWinter = impactWinter;
           this.terrainCache = buildTerrainCacheCanvas(
             this.terrain,
             this.viewMode,
             snapshot.season,
             intensity,
+            {
+              tempDelta: snapshot.climate.tempDelta,
+              humidityDelta: snapshot.climate.humidityDelta,
+              hasImpactWinter: impactWinter,
+            },
           );
         }
       }
@@ -196,9 +228,13 @@ export class CanvasRenderer {
   }
 
   setTerrain(terrain: TerrainData): void {
+    const dimsChanged =
+      !this.terrain || this.terrain.cols !== terrain.cols || this.terrain.rows !== terrain.rows;
     this.terrain = terrain;
-    this.trails.clear();
-    this.lastTrailTick = -1;
+    if (dimsChanged) {
+      this.trails.clear();
+      this.lastTrailTick = -1;
+    }
     this.rebuildTerrainCache();
 
     const worldW = terrain.cols * terrain.cellSize;
@@ -224,11 +260,30 @@ export class CanvasRenderer {
     if (!this.terrain) return;
     const season = this.snapshot?.season;
     const intensity = this.snapshot?.config.seasonIntensity ?? 0.65;
+    const climate = this.snapshot?.climate;
+    const impactWinter = climate
+      ? climate.activeEvents.some((ev) => ev.type === 'impact_winter')
+      : false;
     this.lastSeasonBucket = season
       ? Math.floor(season.yearProgress * SEASON_CACHE_BUCKETS)
       : -1;
     this.lastSeasonIntensity = intensity;
-    this.terrainCache = buildTerrainCacheCanvas(this.terrain, this.viewMode, season, intensity);
+    this.lastClimateTempBucket = climate ? Math.round(climate.tempDelta) : 0;
+    this.lastClimateHumBucket = climate ? Math.round(climate.humidityDelta * 20) : 0;
+    this.lastImpactWinter = impactWinter;
+    this.terrainCache = buildTerrainCacheCanvas(
+      this.terrain,
+      this.viewMode,
+      season,
+      intensity,
+      climate
+        ? {
+            tempDelta: climate.tempDelta,
+            humidityDelta: climate.humidityDelta,
+            hasImpactWinter: impactWinter,
+          }
+        : undefined,
+    );
   }
 
   recenter(): void {
@@ -392,11 +447,178 @@ export class CanvasRenderer {
       }
     }
 
+    if (snap && snap.climate.activeEvents.length > 0) {
+      this.drawTsunamiWaves(ctx, snap, worldWidth, worldHeight);
+    }
+
+    if (snap && snap.climate.shockwaves.length > 0) {
+      this.drawShockwaves(ctx, snap);
+    }
+
+    if (this.meteorTargetMode && this.hoverWorldPos) {
+      this.drawMeteorTargetReticle(ctx, worldWidth, worldHeight);
+    }
+
     // Cadre fin autour du terrarium
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
     ctx.lineWidth = 1.5 / this.camera.zoom;
     ctx.strokeRect(0, 0, worldWidth, worldHeight);
 
+    ctx.restore();
+  }
+
+  private drawTsunamiWaves(
+    ctx: CanvasRenderingContext2D,
+    snapshot: SimulationSnapshot,
+    worldWidth: number,
+    worldHeight: number,
+  ): void {
+    for (const ev of snapshot.climate.activeEvents) {
+      if (ev.type !== 'tsunami') continue;
+      const p = Math.min(1, Math.max(0, ev.progress));
+      const fade = Math.sin(Math.min(0.98, Math.max(0.05, p)) * Math.PI);
+      const alpha = 0.22 + 0.42 * fade;
+      const edge = ev.tsunamiEdge ?? 'west';
+
+      if (edge === 'point') {
+        const ox = ev.tsunamiOriginX ?? worldWidth * 0.5;
+        const oy = ev.tsunamiOriginY ?? worldHeight * 0.5;
+        const maxDist = Math.hypot(worldWidth, worldHeight) * 0.65;
+        const radius = p * maxDist;
+        const band = Math.min(worldWidth, worldHeight) * 0.08;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, 0, worldWidth, worldHeight);
+        ctx.clip();
+
+        ctx.beginPath();
+        ctx.arc(ox, oy, Math.max(2, radius), 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(34, 211, 238, ${alpha * 0.55})`;
+        ctx.lineWidth = band * 1.4;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(ox, oy, Math.max(2, radius), 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(224, 242, 254, ${alpha * 0.9})`;
+        ctx.lineWidth = Math.max(2.5, 4 / this.camera.zoom);
+        ctx.stroke();
+        ctx.restore();
+        continue;
+      }
+
+      const isHoriz = edge === 'west' || edge === 'east';
+      const span = isHoriz ? worldWidth : worldHeight;
+      const band = span * 0.11;
+      const pos = p * span * 1.05;
+
+      ctx.save();
+      if (edge === 'west') {
+        const grad = ctx.createLinearGradient(pos - band, 0, pos + band * 0.35, 0);
+        grad.addColorStop(0, 'rgba(14, 165, 233, 0)');
+        grad.addColorStop(0.65, `rgba(34, 211, 238, ${alpha * 0.48})`);
+        grad.addColorStop(0.92, `rgba(224, 242, 254, ${alpha * 0.85})`);
+        grad.addColorStop(1, 'rgba(224, 242, 254, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(Math.max(0, pos - band), 0, band * 1.35, worldHeight);
+      } else if (edge === 'east') {
+        const frontX = worldWidth - pos;
+        const grad = ctx.createLinearGradient(frontX + band, 0, frontX - band * 0.35, 0);
+        grad.addColorStop(0, 'rgba(14, 165, 233, 0)');
+        grad.addColorStop(0.65, `rgba(34, 211, 238, ${alpha * 0.48})`);
+        grad.addColorStop(0.92, `rgba(224, 242, 254, ${alpha * 0.85})`);
+        grad.addColorStop(1, 'rgba(224, 242, 254, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(Math.max(0, frontX - band * 0.35), 0, band * 1.35, worldHeight);
+      } else if (edge === 'north') {
+        const grad = ctx.createLinearGradient(0, pos - band, 0, pos + band * 0.35);
+        grad.addColorStop(0, 'rgba(14, 165, 233, 0)');
+        grad.addColorStop(0.65, `rgba(34, 211, 238, ${alpha * 0.48})`);
+        grad.addColorStop(0.92, `rgba(224, 242, 254, ${alpha * 0.85})`);
+        grad.addColorStop(1, 'rgba(224, 242, 254, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, Math.max(0, pos - band), worldWidth, band * 1.35);
+      } else {
+        const frontY = worldHeight - pos;
+        const grad = ctx.createLinearGradient(0, frontY + band, 0, frontY - band * 0.35);
+        grad.addColorStop(0, 'rgba(14, 165, 233, 0)');
+        grad.addColorStop(0.65, `rgba(34, 211, 238, ${alpha * 0.48})`);
+        grad.addColorStop(0.92, `rgba(224, 242, 254, ${alpha * 0.85})`);
+        grad.addColorStop(1, 'rgba(224, 242, 254, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, Math.max(0, frontY - band * 0.35), worldWidth, band * 1.35);
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawShockwaves(ctx: CanvasRenderingContext2D, snapshot: SimulationSnapshot): void {
+    for (const sw of snapshot.climate.shockwaves) {
+      const elapsed = snapshot.tick - sw.startTick;
+      if (elapsed < 0 || elapsed >= sw.durationTicks) continue;
+      const t = elapsed / sw.durationTicks;
+      const easeOut = 1 - (1 - t) * (1 - t);
+      const r = sw.maxRadius * (0.12 + 0.88 * easeOut);
+      const alpha = (1 - t) * 0.9;
+
+      if (t < 0.35) {
+        const flashAlpha = (1 - t / 0.35) * 0.55;
+        const flashR = sw.maxRadius * 0.48 * (1 - t * 0.5);
+        const grad = ctx.createRadialGradient(sw.x, sw.y, 0, sw.x, sw.y, flashR);
+        grad.addColorStop(0, `rgba(255, 247, 224, ${flashAlpha})`);
+        grad.addColorStop(0.45, `rgba(251, 146, 60, ${flashAlpha * 0.7})`);
+        grad.addColorStop(1, 'rgba(244, 63, 94, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, flashR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, r, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(251, 146, 60, ${alpha})`;
+      ctx.lineWidth = Math.max(2, 5 / this.camera.zoom) * (1 - t * 0.6);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, r * 0.72, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(254, 240, 138, ${alpha * 0.75})`;
+      ctx.lineWidth = Math.max(1.2, 2.4 / this.camera.zoom);
+      ctx.stroke();
+    }
+  }
+
+  private drawMeteorTargetReticle(
+    ctx: CanvasRenderingContext2D,
+    worldWidth: number,
+    worldHeight: number,
+  ): void {
+    if (!this.hoverWorldPos) return;
+    const x = Math.min(worldWidth, Math.max(0, this.hoverWorldPos.x));
+    const y = Math.min(worldHeight, Math.max(0, this.hoverWorldPos.y));
+    const radius = Math.min(worldWidth, worldHeight) * 0.12;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(244, 63, 94, 0.14)';
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.setLineDash([6 / this.camera.zoom, 4 / this.camera.zoom]);
+    ctx.strokeStyle = 'rgba(251, 113, 133, 0.9)';
+    ctx.lineWidth = 1.6 / this.camera.zoom;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.setLineDash([]);
+    const cross = Math.max(8, radius * 0.22);
+    ctx.beginPath();
+    ctx.moveTo(x - cross, y);
+    ctx.lineTo(x + cross, y);
+    ctx.moveTo(x, y - cross);
+    ctx.lineTo(x, y + cross);
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -829,7 +1051,7 @@ export class CanvasRenderer {
   }
 
   private emitHoverAt(clientX: number, clientY: number): void {
-    if (!this.terrain || !this.callbacks.onHoverCell) return;
+    if (!this.terrain) return;
 
     const rect = this.canvas.getBoundingClientRect();
     const sx = clientX - rect.left;
@@ -840,9 +1062,13 @@ export class CanvasRenderer {
     const row = Math.floor(world.y / this.terrain.cellSize);
 
     if (col < 0 || col >= this.terrain.cols || row < 0 || row >= this.terrain.rows) {
-      this.callbacks.onHoverCell(null);
+      this.hoverWorldPos = null;
+      this.callbacks.onHoverCell?.(null);
       return;
     }
+
+    this.hoverWorldPos = world;
+    if (!this.callbacks.onHoverCell) return;
 
     const idx = row * this.terrain.cols + col;
     const tempOffset = this.snapshot?.season.temperatureOffset ?? 0;
@@ -916,6 +1142,7 @@ export class CanvasRenderer {
   private handlePointerLeave = (): void => {
     this.lastClientX = null;
     this.lastClientY = null;
+    this.hoverWorldPos = null;
     if (!this.isDragging) {
       this.callbacks.onHoverCell?.(null);
     }
@@ -927,11 +1154,23 @@ export class CanvasRenderer {
     if (this.canvas.hasPointerCapture(event.pointerId)) {
       this.canvas.releasePointerCapture(event.pointerId);
     }
-    this.canvas.style.cursor = 'grab';
+    this.canvas.style.cursor = this.meteorTargetMode ? 'crosshair' : 'grab';
 
-    if (!this.pointerMoved && this.viewMode === 'biome') {
-      const picked = this.pickCreatureAt(event.clientX, event.clientY);
-      this.callbacks.onSelectCreature?.(picked);
+    if (!this.pointerMoved) {
+      if (this.meteorTargetMode && this.terrain) {
+        const rect = this.canvas.getBoundingClientRect();
+        const sx = event.clientX - rect.left;
+        const sy = event.clientY - rect.top;
+        const world = this.camera.screenToWorld(sx, sy, this.viewportWidth, this.viewportHeight);
+        const worldW = this.terrain.cols * this.terrain.cellSize;
+        const worldH = this.terrain.rows * this.terrain.cellSize;
+        if (world.x >= 0 && world.x <= worldW && world.y >= 0 && world.y <= worldH) {
+          this.callbacks.onMeteorTargetClick?.(world.x, world.y);
+        }
+      } else if (this.viewMode === 'biome') {
+        const picked = this.pickCreatureAt(event.clientX, event.clientY);
+        this.callbacks.onSelectCreature?.(picked);
+      }
     }
 
     this.emitHoverAt(event.clientX, event.clientY);

@@ -1,14 +1,26 @@
-import { BarChart3, BatteryCharging, Eye, FolderArchive, Route, Sparkles } from 'lucide-react';
+import {
+  BarChart3,
+  BatteryCharging,
+  CloudLightning,
+  Eye,
+  FolderArchive,
+  Route,
+  Sparkles,
+} from 'lucide-react';
 import type { ObservationOverlays, VisionOverlayMode } from '../shared/types';
 
 interface OverlayMenuProps {
   overlays: ObservationOverlays;
   observatoryOpen: boolean;
   worldsOpen: boolean;
+  eventsOpen: boolean;
+  activeEventCount: number;
+  meteorTargetMode: boolean;
   hasAutosave: boolean;
   onChangeOverlays: (next: ObservationOverlays) => void;
   onToggleObservatory: () => void;
   onToggleWorlds: () => void;
+  onToggleEvents: () => void;
 }
 
 const VISION_ORDER: VisionOverlayMode[] = ['off', 'selected', 'all'];
@@ -22,10 +34,14 @@ export function OverlayMenu({
   overlays,
   observatoryOpen,
   worldsOpen,
+  eventsOpen,
+  activeEventCount,
+  meteorTargetMode,
   hasAutosave,
   onChangeOverlays,
   onToggleObservatory,
   onToggleWorlds,
+  onToggleEvents,
 }: OverlayMenuProps) {
   const cycleVision = () => {
     const idx = VISION_ORDER.indexOf(overlays.vision);
@@ -67,6 +83,33 @@ export function OverlayMenu({
               className="h-1.5 w-1.5 rounded-full bg-emerald-400"
               title="Sauvegarde automatique active"
             />
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={onToggleEvents}
+          className={`relative flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+            eventsOpen || meteorTargetMode
+              ? 'bg-amber-400 text-slate-950'
+              : activeEventCount > 0
+                ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-400/60 hover:bg-amber-500/30'
+                : 'bg-amber-500/12 text-amber-300 ring-1 ring-amber-500/35 hover:bg-amber-500/22'
+          }`}
+          title="Déclencher des crises climatiques, tsunamis ou météores"
+        >
+          <CloudLightning className="h-3.5 w-3.5" />
+          <span>Événements</span>
+          {activeEventCount > 0 && (
+            <span
+              className={`rounded-full px-1.5 text-[10px] font-bold ${
+                eventsOpen || meteorTargetMode
+                  ? 'bg-slate-950/25 text-slate-950'
+                  : 'bg-amber-400 text-slate-950'
+              }`}
+            >
+              {activeEventCount}
+            </span>
           )}
         </button>
 

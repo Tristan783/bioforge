@@ -69,6 +69,95 @@ export type LifeOrigin = 'mixed' | 'land' | 'ocean';
 
 export type TerrainViewMode = 'biome' | 'elevation' | 'temperature' | 'humidity';
 
+export type ClimateEventType =
+  | 'ice_age'
+  | 'drought'
+  | 'sea_rise'
+  | 'sea_drop'
+  | 'impact_winter'
+  | 'tsunami';
+
+export type TriggerableEventType =
+  | 'ice_age'
+  | 'drought'
+  | 'sea_rise'
+  | 'sea_drop'
+  | 'tsunami'
+  | 'meteor';
+
+export type RandomEventsMode = 'off' | 'rare' | 'frequent';
+
+export type TsunamiOriginEdge = 'north' | 'south' | 'east' | 'west' | 'point';
+
+export interface ActiveClimateEvent {
+  id: number;
+  type: ClimateEventType;
+  label: string;
+  startTick: number;
+  durationTicks: number;
+  peakTempDelta: number;
+  peakHumidityDelta: number;
+  peakSeaLevelDelta: number;
+  /** Progression normalisée dans [0..1] */
+  progress: number;
+  /** Intensité instantanée de la courbe dans [0..1] */
+  intensity: number;
+  /** Paramètres optionnels pour un tsunami */
+  tsunamiEdge?: TsunamiOriginEdge;
+  tsunamiOriginX?: number;
+  tsunamiOriginY?: number;
+}
+
+export interface MeteorCrater {
+  x: number;
+  y: number;
+  radius: number;
+  depth: number;
+  tick: number;
+}
+
+export interface EventHistoryMarker {
+  id: number;
+  type: ClimateEventType | 'meteor';
+  label: string;
+  startTick: number;
+  endTick: number;
+  color: string;
+}
+
+export interface ShockwaveEffect {
+  x: number;
+  y: number;
+  maxRadius: number;
+  startTick: number;
+  durationTicks: number;
+}
+
+export interface ClimateModifiers {
+  tempDelta: number;
+  humidityDelta: number;
+  seaLevelDelta: number;
+  tideDelta: number;
+  effectiveSeaLevel: number;
+  plantGrowthMult: number;
+  terrainRevision: number;
+  activeEvents: ActiveClimateEvent[];
+  shockwaves: ShockwaveEffect[];
+}
+
+export interface SerializedEventsState {
+  nextEventId: number;
+  lastRandomEventTick: number;
+  randomEventsMode: RandomEventsMode;
+  activeEvents: ActiveClimateEvent[];
+  craters: MeteorCrater[];
+  markers: EventHistoryMarker[];
+  shockwaves: ShockwaveEffect[];
+  appliedSeaLevel?: number;
+  appliedHumidityDelta?: number;
+  appliedTempDelta?: number;
+}
+
 export type SeasonId = 'spring' | 'summer' | 'autumn' | 'winter';
 
 export interface SeasonState {
@@ -271,12 +360,15 @@ export interface SimulationSnapshot {
   pheromoneRows: number;
   /** Buffer plat : [green0..255, red0..255] × (pheromoneCols * pheromoneRows) */
   pheromoneBuffer: Uint8Array;
+  climate: ClimateModifiers;
+  randomEventsMode: RandomEventsMode;
   headlessActive: boolean;
   advanceRemainingTicks: number;
   selectedCreature: InspectedCreatureDetail | null;
   observatoryData: {
     history: HistoryPoint[];
     species: SpeciesSummary[];
+    eventMarkers: EventHistoryMarker[];
   } | null;
 }
 
@@ -429,6 +521,7 @@ export interface SerializedWorldState {
     sexual: number;
     asexual: number;
   };
+  events?: SerializedEventsState;
 }
 
 export interface SavedWorldMeta {
