@@ -1,6 +1,7 @@
 import {
   DEFAULT_SIMULATION_CONFIG,
   MAP_SIZE_DIMENSIONS,
+  type InitialFaunaMode,
   type LifeOrigin,
   type MapSizePreset,
   type SimulationConfig,
@@ -28,6 +29,9 @@ export function encodeConfigToQuery(config: SimulationConfig): string {
   }
   if (config.lifeOrigin !== DEFAULT_SIMULATION_CONFIG.lifeOrigin) {
     params.set('origin', config.lifeOrigin);
+  }
+  if (config.initialFauna !== DEFAULT_SIMULATION_CONFIG.initialFauna) {
+    params.set('fauna', config.initialFauna);
   }
   if (Math.abs(config.seaLevel - DEFAULT_SIMULATION_CONFIG.seaLevel) >= 0.005) {
     params.set('sea', String(roundTo(config.seaLevel, 2)));
@@ -70,6 +74,7 @@ const SHARE_KEYS = [
   'seed',
   'size',
   'origin',
+  'fauna',
   'sea',
   'mtn',
   'temp',
@@ -82,6 +87,7 @@ const SHARE_KEYS = [
 ];
 
 const VALID_ORIGINS: readonly LifeOrigin[] = ['mixed', 'land', 'ocean'];
+const VALID_FAUNA_MODES: readonly InitialFaunaMode[] = ['complete', 'herbivores'];
 
 /**
  * Décode les paramètres de monde partagés depuis `window.location.search`.
@@ -109,6 +115,11 @@ export function decodeConfigFromSearch(search: string): Partial<SimulationConfig
   const origin = params.get('origin');
   if (origin !== null && VALID_ORIGINS.includes(origin as LifeOrigin)) {
     partial.lifeOrigin = origin as LifeOrigin;
+  }
+
+  const fauna = params.get('fauna');
+  if (fauna !== null && VALID_FAUNA_MODES.includes(fauna as InitialFaunaMode)) {
+    partial.initialFauna = fauna as InitialFaunaMode;
   }
 
   const parseClamped = (key: string, min: number, max: number): number | null => {

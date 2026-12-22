@@ -3,6 +3,7 @@ import {
   CARCASS_STRIDE,
   CREATURE_STRIDE,
   MAP_SIZE_DIMENSIONS,
+  type BiteEffect,
   type ClimateModifiers,
   type DietCounts,
   type InspectedCreatureDetail,
@@ -73,7 +74,9 @@ export interface Carcass {
   maxEnergy: number;
 }
 
-const CARCASS_DECAY_PER_TICK = 0.0016;
+const CARCASS_DECAY_PER_TICK = 0.00038;
+const BITE_EFFECT_DURATION_TICKS = 18;
+const MAX_BITE_EFFECTS = 24;
 
 function normalizeAngle(a: number): number {
   let res = a;
@@ -153,11 +156,14 @@ export function computePlantGainFactor(size: number, kind: 0 | 1 | 2 | 3 | 4): n
 export class CreatureSystem {
   private creatures: Creature[] = [];
   private carcasses: Carcass[] = [];
+  private biteEffects: BiteEffect[] = [];
   private plantGrid: SpatialGrid;
   private carcassGrid: SpatialGrid;
   private creatureGrid: SpatialGrid;
   private species = new SpeciesRegistry();
   private maxCreatures: number;
+  private landCap = 0;
+  private waterCap = 0;
   private nextId = 1;
 
   private activeSpeciesCount = 0;
@@ -173,6 +179,7 @@ export class CreatureSystem {
     this.carcassGrid = new SpatialGrid(worldW, worldH, 36);
     this.creatureGrid = new SpatialGrid(worldW, worldH, 36);
     this.maxCreatures = MAP_SIZE_DIMENSIONS[config.mapSize].maxCreatures;
+    this.computeHabitatCaps(terrain);
 
     this.spawnWave(terrain, config, config.initialCreatures, 0, rng);
     this.refreshMetrics(0);
@@ -222,6 +229,48 @@ export class CreatureSystem {
     return this.carcasses;
   }
 
+  getRecentBiteEffects(currentTick: number): BiteEffect[] {
+    const out: BiteEffect[] = [];
+    for (let i = 0; i < this.biteEffects.length; i += 1) {
+      const ev = this.biteEffects[i];
+      if (currentTick >= ev.tick && currentTick - ev.tick <= BITE_EFFECT_DURATION_TICKS) {
+        out.push({ ...ev });
+      }
+    }
+    return out;
+  }
+
+  private pushBiteEffect(effect: BiteEffect): void {
+    this.biteEffects.push(effect);
+    if (this.biteEffects.length > MAX_BITE_EFFECTS) {
+      this.biteEffects.splice(0, this.biteEffects.length - MAX_BITE_EFFECTS);
+    }
+  }
+
+  private computeHabitatCaps(terrain: TerrainData): void {
+    let landCount = 0;
+    let waterCount = 0;
+    for (let i = 0; i < terrain.biomes.length; i += 1) {
+      const b = terrain.biomes[i] as BiomeId;
+      if (b === BiomeId.DeepWater || b === BiomeId.ShallowWater) {
+        waterCount += 1;
+      } else if (isHabitableLand(b)) {
+        landCount += 1;
+      }
+    }
+    const total = landCount + waterCount;
+    let landRatio = 0.5;
+    if (landCount > 0 && waterCount > 0) {
+      landRatio = Math.min(0.6, Math.max(0.4, landCount / total));
+    } else if (landCount > 0) {
+      landRatio = 0.85;
+    } else if (waterCount > 0) {
+      landRatio = 0.15;
+    }
+    this.landCap = Math.round(this.maxCreatures * landRatio);
+    this.waterCap = this.maxCreatures - this.landCap;
+  }
+
   private spawnWave(
     terrain: TerrainData,
     config: SimulationConfig,
@@ -234,6 +283,7 @@ export class CreatureSystem {
     if (clampedTarget <= 0) return;
 
     const landCells: number[] = [];
+    const fertileLandCells: number[] = [];
     const fallbackLandCells: number[] = [];
     const shallowCells: number[] = [];
     const deepCells: number[] = [];
@@ -242,6 +292,9 @@ export class CreatureSystem {
       const b = terrain.biomes[idx] as BiomeId;
       if (isHabitableLand(b)) {
         landCells.push(idx);
+        if (b === BiomeId.Plains || b === BiomeId.Forest || b === BiomeId.DenseForest) {
+          fertileLandCells.push(idx);
+        }
       } else if (b === BiomeId.ShallowWater) {
         shallowCells.push(idx);
       } else if (b === BiomeId.DeepWater) {
@@ -261,12 +314,19 @@ export class CreatureSystem {
     if (allCells.length === 0) return;
 
     const origin = config.lifeOrigin ?? 'mixed';
+    const initialFauna = config.initialFauna ?? 'complete';
     const niches =
-      origin === 'land'
-        ? [0, 1, 2]
-        : origin === 'ocean'
-          ? [3, 4, 5]
-          : [0, 1, 2, 4, 5];
+      initialFauna === 'herbivores'
+        ? origin === 'land'
+          ? [0, 1]
+          : origin === 'ocean'
+            ? [3, 4]
+            : [0, 1, 4]
+        : origin === 'land'
+          ? [0, 1, 2]
+          : origin === 'ocean'
+            ? [3, 4, 5]
+            : [0, 1, 2, 4, 5];
 
     const baseHue = rng.range(0, 360);
     const founderSpeciesIds: number[] = [];
@@ -284,7 +344,15 @@ export class CreatureSystem {
 
     for (let i = 0; i < clampedTarget; i += 1) {
       let nicheSlot = 0;
-      if (origin === 'land' || origin === 'ocean') {
+      if (initialFauna === 'herbivores') {
+        if (origin === 'land' || origin === 'ocean') {
+          nicheSlot = i % 2;
+        } else {
+          // Mode mixte herbivores seuls : ~60 % sur terre (0, 1), ~40 % en mer (4)
+          const isMarine = i % 5 >= 3;
+          nicheSlot = isMarine ? 2 : i % 2;
+        }
+      } else if (origin === 'land' || origin === 'ocean') {
         nicheSlot = i % 10 === 9 ? 2 : i % 2;
       } else {
         // Mode mixte : ~60 % sur terre (0, 1, 2), ~40 % en mer (4 herbivore, 5 requin)
@@ -292,7 +360,7 @@ export class CreatureSystem {
         if (isMarine) {
           nicheSlot = i % 15 === 14 ? 4 : 3;
         } else {
-          nicheSlot = i % 10 === 8 ? 2 : i % 2;
+          nicheSlot = i % 10 === 7 ? 2 : i % 2;
         }
       }
 
@@ -305,9 +373,11 @@ export class CreatureSystem {
           ? coastalPool
           : niche >= 4
             ? waterPool
-            : landPool.length > 0
-              ? landPool
-              : waterPool;
+            : niche === 2 && fertileLandCells.length > 0
+              ? fertileLandCells
+              : landPool.length > 0
+                ? landPool
+                : waterPool;
 
       // Choisit la meilleure cellule parmi 3 candidates selon le confort thermique de la niche
       let bestCellIdx = pool[Math.floor(rng.next() * pool.length)];
@@ -445,6 +515,25 @@ export class CreatureSystem {
 
     const creatures = this.creatures;
     const initialCount = creatures.length;
+    let landLiving = 0;
+    let waterLiving = 0;
+    let landPredators = 0;
+    let waterPredators = 0;
+    let landPrey = 0;
+    let waterPrey = 0;
+    for (let i = 0; i < initialCount; i += 1) {
+      const c = creatures[i];
+      if (c.energy <= 0) continue;
+      if (c.genome.aquatic >= 0.5) {
+        waterLiving += 1;
+        if (c.genome.diet >= 0.35) waterPredators += 1;
+        else waterPrey += 1;
+      } else {
+        landLiving += 1;
+        if (c.genome.diet >= 0.35) landPredators += 1;
+        else landPrey += 1;
+      }
+    }
 
     for (let i = 0; i < initialCount; i += 1) {
       const c = creatures[i];
@@ -502,7 +591,7 @@ export class CreatureSystem {
       let bestAquaScore = 0;
       let bestAquaRelAngle = 0;
 
-      if (g.diet < 0.55 && c.energy < c.maxEnergy * 0.92) {
+      if (g.diet < 0.52 && c.energy < c.maxEnergy * 0.92) {
         const minCol = Math.max(0, Math.floor((c.x - visionRange) / pGridCell));
         const maxCol = Math.min(pGridCols - 1, Math.floor((c.x + visionRange) / pGridCell));
         const minRow = Math.max(0, Math.floor((c.y - visionRange) / pGridCell));
@@ -554,34 +643,46 @@ export class CreatureSystem {
         }
       }
 
-      // 4. Perception des carcasses (boucle directe)
+      // 4. Perception des carcasses par odorat 360° longue portée (adaptée aux cartes moyennes/grandes)
+      const scentRange = visionRange * 2.4;
       let bestCarcassIdx = -1;
-      let bestCarcassDistSq = visionSq;
+      let bestCarcassDistSq = scentRange * scentRange;
       let bestCarcassRelAngle = 0;
 
-      if (g.diet >= 0.28 && c.energy < c.maxEnergy * 0.9) {
-        const minCol = Math.max(0, Math.floor((c.x - visionRange) / carGridCell));
-        const maxCol = Math.min(carGridCols - 1, Math.floor((c.x + visionRange) / carGridCell));
-        const minRow = Math.max(0, Math.floor((c.y - visionRange) / carGridCell));
-        const maxRow = Math.min(carGridRows - 1, Math.floor((c.y + visionRange) / carGridCell));
+      if (g.diet >= 0.16 && c.energy < c.maxEnergy * 0.92) {
+        if (this.carcasses.length <= 64) {
+          for (let carIdx = 0; carIdx < this.carcasses.length; carIdx += 1) {
+            const car = this.carcasses[carIdx];
+            if (car.energy <= 0) continue;
+            const dx = car.x - c.x;
+            const dy = car.y - c.y;
+            const d2 = dx * dx + dy * dy;
+            if (d2 >= bestCarcassDistSq) continue;
+            bestCarcassDistSq = d2;
+            bestCarcassIdx = carIdx;
+            bestCarcassRelAngle = normalizeAngle(Math.atan2(dy, dx) - c.angle);
+          }
+        } else {
+          const minCol = Math.max(0, Math.floor((c.x - scentRange) / carGridCell));
+          const maxCol = Math.min(carGridCols - 1, Math.floor((c.x + scentRange) / carGridCell));
+          const minRow = Math.max(0, Math.floor((c.y - scentRange) / carGridCell));
+          const maxRow = Math.min(carGridRows - 1, Math.floor((c.y + scentRange) / carGridCell));
 
-        for (let row = minRow; row <= maxRow; row += 1) {
-          const rowOff = row * carGridCols;
-          for (let col = minCol; col <= maxCol; col += 1) {
-            const bucket = carBuckets[rowOff + col];
-            for (let b = 0; b < bucket.length; b += 1) {
-              const carIdx = bucket[b];
-              const car = this.carcasses[carIdx];
-              if (car.energy <= 0) continue;
-              const dx = car.x - c.x;
-              const dy = car.y - c.y;
-              const d2 = dx * dx + dy * dy;
-              if (d2 >= bestCarcassDistSq) continue;
-              const rel = normalizeAngle(Math.atan2(dy, dx) - c.angle);
-              if (Math.abs(rel) <= halfFov || d2 < closeSenseSq) {
+          for (let row = minRow; row <= maxRow; row += 1) {
+            const rowOff = row * carGridCols;
+            for (let col = minCol; col <= maxCol; col += 1) {
+              const bucket = carBuckets[rowOff + col];
+              for (let b = 0; b < bucket.length; b += 1) {
+                const carIdx = bucket[b];
+                const car = this.carcasses[carIdx];
+                if (car.energy <= 0) continue;
+                const dx = car.x - c.x;
+                const dy = car.y - c.y;
+                const d2 = dx * dx + dy * dy;
+                if (d2 >= bestCarcassDistSq) continue;
                 bestCarcassDistSq = d2;
                 bestCarcassIdx = carIdx;
-                bestCarcassRelAngle = rel;
+                bestCarcassRelAngle = normalizeAngle(Math.atan2(dy, dx) - c.angle);
               }
             }
           }
@@ -589,24 +690,37 @@ export class CreatureSystem {
       }
 
       // 5. Perception des autres créatures : proies trophiques & prédateurs (boucle directe)
+      const isAquaticParent = g.aquatic >= 0.5;
+      const habitatLiving = isAquaticParent ? waterLiving : landLiving;
+      const otherLiving = isAquaticParent ? landLiving : waterLiving;
+      const habitatPreds = isAquaticParent ? waterPredators : landPredators;
+      const habitatPrey = isAquaticParent ? waterPrey : landPrey;
+      const predCrowded = g.diet >= 0.35 && habitatPreds > Math.max(5, habitatPrey * 0.42);
+      const huntEnergyCap = predCrowded ? 0.65 : 0.8;
+
+      const starvingCannibal = c.energy < c.maxEnergy * 0.2 && g.diet > 0.78;
+      const myPower = g.size * (0.65 + g.diet * 0.75);
+      const canHunt = g.diet >= 0.36 && c.energy < c.maxEnergy * huntEnergyCap;
+      const preyDetectRange = canHunt
+        ? visionRange * (1 + Math.max(0, g.diet - 0.35) * 1.15)
+        : visionRange;
+      const preyDetectSq = preyDetectRange * preyDetectRange;
+      const closeCreatureSq = g.size * g.size * 4;
+
       let bestPreyIdx = -1;
-      let bestPreyDistSq = visionSq;
+      let bestPreyDistSq = preyDetectSq;
       let bestPreyRelAngle = 0;
 
       let bestDangerDistSq = visionSq;
       let bestDangerRelAngle = 0;
       let hasDanger = false;
 
-      const starvingCannibal = c.energy < c.maxEnergy * 0.2 && g.diet > 0.78;
-      const myPower = g.size * (0.65 + g.diet * 0.75);
-      const canHunt = g.diet >= 0.58 && c.energy < c.maxEnergy * 0.72;
-      const closeCreatureSq = g.size * g.size * 4;
-
       {
-        const minCol = Math.max(0, Math.floor((c.x - visionRange) / cGridCell));
-        const maxCol = Math.min(cGridCols - 1, Math.floor((c.x + visionRange) / cGridCell));
-        const minRow = Math.max(0, Math.floor((c.y - visionRange) / cGridCell));
-        const maxRow = Math.min(cGridRows - 1, Math.floor((c.y + visionRange) / cGridCell));
+        const queryRange = canHunt ? preyDetectRange : visionRange;
+        const minCol = Math.max(0, Math.floor((c.x - queryRange) / cGridCell));
+        const maxCol = Math.min(cGridCols - 1, Math.floor((c.x + queryRange) / cGridCell));
+        const minRow = Math.max(0, Math.floor((c.y - queryRange) / cGridCell));
+        const maxRow = Math.min(cGridRows - 1, Math.floor((c.y + queryRange) / cGridCell));
 
         for (let row = minRow; row <= maxRow; row += 1) {
           const rowOff = row * cGridCols;
@@ -621,18 +735,19 @@ export class CreatureSystem {
               const dx = other.x - c.x;
               const dy = other.y - c.y;
               const d2 = dx * dx + dy * dy;
-              if (d2 >= visionSq) continue;
+              if (d2 >= preyDetectSq) continue;
 
               const rel = normalizeAngle(Math.atan2(dy, dx) - c.angle);
               if (Math.abs(rel) > halfFov && d2 > closeCreatureSq) continue;
 
               const otherPower = other.genome.size * (0.65 + other.genome.diet * 0.75);
 
-              // Danger : prédateur de niveau trophique nettement supérieur
+              // Danger : prédateur de niveau trophique supérieur (reste borné à visionSq)
               if (
-                other.genome.diet >= 0.58 &&
-                other.genome.diet > g.diet + 0.2 &&
-                otherPower >= myPower * 0.68
+                d2 < visionSq &&
+                other.genome.diet >= 0.36 &&
+                other.genome.diet > g.diet + 0.18 &&
+                otherPower >= myPower * 0.62
               ) {
                 if (d2 < bestDangerDistSq) {
                   bestDangerDistSq = d2;
@@ -641,11 +756,19 @@ export class CreatureSystem {
                 }
               }
 
-              // Proie : créature de niveau trophique inférieur (herbivore/omnivore léger),
+              // Proie : créature de niveau trophique inférieur, proie blessée/opportuniste
               // ou famine extrême sur une autre espèce
-              const isTrophicPrey = other.genome.diet < g.diet - 0.22;
+              const isTrophicPrey = other.genome.diet < g.diet - 0.18;
+              const isOpportunisticPrey =
+                g.diet >= 0.45 &&
+                other.energy < other.maxEnergy * 0.35 &&
+                other.speciesId !== c.speciesId;
               const isEmergencyPrey = starvingCannibal && other.speciesId !== c.speciesId;
-              if (canHunt && (isTrophicPrey || isEmergencyPrey) && myPower >= otherPower * 0.68) {
+              if (
+                canHunt &&
+                (isTrophicPrey || isOpportunisticPrey || isEmergencyPrey) &&
+                myPower >= otherPower * 0.62
+              ) {
                 if (d2 < bestPreyDistSq) {
                   bestPreyDistSq = d2;
                   bestPreyIdx = otherIdx;
@@ -660,11 +783,13 @@ export class CreatureSystem {
       // Cible carnée la plus proche (carcasse ou proie vivante)
       let meatProx = 0;
       let meatAngle = 0;
-      if (bestCarcassIdx >= 0 && (bestPreyIdx < 0 || bestCarcassDistSq <= bestPreyDistSq)) {
-        meatProx = 1 - Math.sqrt(bestCarcassDistSq) / visionRange;
+      const preferCarcass =
+        bestCarcassIdx >= 0 && (bestPreyIdx < 0 || bestCarcassDistSq <= bestPreyDistSq);
+      if (preferCarcass) {
+        meatProx = 1 - Math.sqrt(bestCarcassDistSq) / scentRange;
         meatAngle = bestCarcassRelAngle / Math.PI;
       } else if (bestPreyIdx >= 0) {
-        meatProx = 1 - Math.sqrt(bestPreyDistSq) / visionRange;
+        meatProx = 1 - Math.sqrt(bestPreyDistSq) / preyDetectRange;
         meatAngle = bestPreyRelAngle / Math.PI;
       }
 
@@ -745,8 +870,11 @@ export class CreatureSystem {
       const terrainSpeedMult = loco.speedMult;
       const terrainEnergyMult = loco.energyMult;
 
-      const huntBurst = canHunt && meatProx > 0.1 ? 1.0 + (g.diet - 0.55) * 0.16 : 1.0;
-      const fleeBurst = hasDanger ? 1.24 : 1.0;
+      const huntBurst =
+        canHunt && bestPreyIdx >= 0 && meatProx > 0.12
+          ? 1.13 + Math.max(0, g.diet - 0.36) * 0.24
+          : 1.0;
+      const fleeBurst = hasDanger ? 1.15 : 1.0;
       const speedBurst = Math.max(huntBurst, fleeBurst);
       const desiredSpeed = g.maxSpeed * speedBurst * (0.03 + 0.97 * thrustOut) * terrainSpeedMult;
       c.speed += (desiredSpeed - c.speed) * 0.3;
@@ -783,14 +911,17 @@ export class CreatureSystem {
 
       c.swimPhase = (c.swimPhase + (0.08 + c.speed * 0.34)) % (Math.PI * 2);
 
-      // 8. Séparation trophique stricte + partitionnement thermique
+      // 8. Courbes trophiques à plateau neutre + partitionnement thermique
       const wantsBite = biteOut > -0.15;
       const thermalMatch = Math.max(0.55, 1.08 - Math.abs(localTemp - g.optimalTemp) * 0.028);
-      const plantEfficiency = Math.pow(Math.max(0, 1 - g.diet / 0.55), 1.35) * thermalMatch;
-      const meatEfficiency = Math.pow(Math.max(0, (g.diet - 0.2) / 0.8), 1.15);
+      const plantDiet = Math.max(0, g.diet - 0.22) / 0.48;
+      const plantEfficiency =
+        g.diet >= 0.7 ? 0 : Math.pow(Math.max(0, 1 - plantDiet), 1.1) * thermalMatch;
+      const meatEfficiency =
+        g.diet <= 0.12 ? 0 : Math.pow(Math.min(1, (g.diet - 0.12) / 0.7), 0.62);
 
       // 8a. Plante : mange le candidat le plus proche parmi les 3 canaux végétaux à portée
-      if (wantsBite && g.diet < 0.55) {
+      if (wantsBite && g.diet < 0.52) {
         const eatRangeSq = (g.size + 3.2) * (g.size + 3.2);
         let chosenIdx = -1;
         let chosenDistSq = eatRangeSq;
@@ -821,28 +952,40 @@ export class CreatureSystem {
       }
 
       // 8b. Carcasse (charognards / omnivores / carnivores)
-      if (bestCarcassIdx >= 0 && wantsBite && g.diet >= 0.28) {
+      if (bestCarcassIdx >= 0 && wantsBite && g.diet >= 0.16) {
         const carRange = g.size + 4.2;
         if (bestCarcassDistSq <= carRange * carRange) {
           const car = this.carcasses[bestCarcassIdx];
           if (car.energy > 0) {
-            const biteAmount = Math.min(car.energy, 0.36);
+            const biteAmount = Math.min(car.energy, 0.52);
             car.energy -= biteAmount;
-            c.energy = Math.min(c.maxEnergy, c.energy + biteAmount * 0.68 * meatEfficiency);
+            c.energy = Math.min(c.maxEnergy, c.energy + biteAmount * 1.15 * meatEfficiency);
           }
         }
       }
 
-      // 8c. Chasse / Prédation sur proie vivante (uniquement si affamé et diet >= 0.58)
-      if (bestPreyIdx >= 0 && canHunt && c.attackCooldown <= 0 && biteOut > 0.0) {
+      // 8c. Chasse / Prédation sur proie vivante (progressive dès diet >= 0.36)
+      if (bestPreyIdx >= 0 && canHunt && c.attackCooldown <= 0 && wantsBite) {
         const prey = creatures[bestPreyIdx];
         const attackRange = g.size + prey.genome.size + 3.0;
         if (prey.energy > 0 && bestPreyDistSq <= attackRange * attackRange) {
-          const damage = (0.2 + g.diet * 0.3) * (g.size / 4.8);
+          const huntFactor = Math.min(1, Math.max(0.22, (g.diet - 0.3) / 0.58));
+          const damage = (0.3 + g.diet * 0.46) * (g.size / 4.8) * (0.55 + 0.45 * huntFactor);
           const drained = Math.min(prey.energy, damage);
           prey.energy -= damage;
-          c.energy = Math.min(c.maxEnergy, c.energy + drained * 0.58 * meatEfficiency);
-          c.attackCooldown = 115;
+          const killed = prey.energy <= 0;
+          const tissueBonus = (killed ? 0.34 : 0.09) * (prey.genome.size / 4.8);
+          c.energy = Math.min(
+            c.maxEnergy,
+            c.energy + (drained + tissueBonus) * 0.78 * meatEfficiency,
+          );
+          c.attackCooldown = Math.round((predCrowded ? 102 : 78) - g.diet * 16);
+          this.pushBiteEffect({
+            x: prey.x,
+            y: prey.y,
+            tick,
+            killed,
+          });
         }
       }
 
@@ -850,8 +993,12 @@ export class CreatureSystem {
       const sizeFactor = Math.pow(g.size / 4.8, 1.18);
       const speedRatio = Math.min(1, c.speed / Math.max(0.1, g.maxSpeed));
       const restFactor = 0.45 + 0.55 * Math.pow(speedRatio, 0.7);
-      const hostileBasePenalty = loco.hostile ? 1 + (terrainEnergyMult - 1) * 0.55 : Math.min(1.05, terrainEnergyMult);
-      const baseCost = 0.00031 * sizeFactor * (1 + g.diet * 0.85) * restFactor * hostileBasePenalty;
+      const hostileBasePenalty = loco.hostile
+        ? 1 + (terrainEnergyMult - 1) * 0.55
+        : Math.max(0.82, Math.min(1.05, terrainEnergyMult));
+      const dietMetab = 1 + Math.max(0, g.diet - 0.55) * 0.18;
+      const baseCost =
+        0.00031 * sizeFactor * dietMetab * restFactor * hostileBasePenalty;
       const moveCost = 0.00052 * c.speed * c.speed * sizeFactor * terrainEnergyMult;
       const visionCost = 0.00003 * (g.visionRange / 72);
       const isWaterBiome = currentBiome === BiomeId.DeepWater || currentBiome === BiomeId.ShallowWater;
@@ -884,19 +1031,35 @@ export class CreatureSystem {
 
       // 10. Reproduction hybride r/K : crossover sexué prioritaire (y compris espèces proches) vs repli asexué rare
       const sizeReproScale = 0.75 + Math.pow(g.size / 4.8, 1.45) * 0.55;
-      const reproThreshold = c.maxEnergy * (0.54 + g.diet * 0.05);
+      const reproThreshold =
+        c.maxEnergy * (0.54 + Math.max(0, g.diet - 0.35) * 0.18 + (predCrowded ? 0.14 : 0));
       const fallbackThreshold = c.maxEnergy * Math.min(0.98, 0.95 + g.diet * 0.02);
-      const cooldownTicks = Math.round((270 + g.diet * 380) * sizeReproScale);
+      const pioneerFallback = g.diet >= 0.28 ? c.maxEnergy * 0.8 : fallbackThreshold;
+      const cooldownTicks = Math.round((270 + Math.max(0, g.diet - 0.4) * 260) * sizeReproScale);
+
+      const habitatCap = isAquaticParent ? this.waterCap : this.landCap;
+      const effectiveCap =
+        otherLiving < 5 ? Math.round(this.maxCreatures * 0.85) : habitatCap;
+      const roleCap = g.diet < 0.35 ? Math.round(effectiveCap * 0.8) : effectiveCap;
+      const predCap = Math.max(
+        6,
+        Math.min(Math.round(effectiveCap * 0.25), Math.round(habitatPrey * 0.35) + 3),
+      );
+      const canReproByCap =
+        creatures.length < this.maxCreatures &&
+        (g.diet >= 0.35
+          ? habitatLiving < effectiveCap && habitatPreds < predCap
+          : habitatLiving < roleCap);
 
       if (
         c.energy >= reproThreshold &&
         c.reproCooldown <= 0 &&
-        creatures.length < this.maxCreatures &&
-        (reproOut > -0.35 || c.energy >= fallbackThreshold)
+        canReproByCap &&
+        (reproOut > -0.35 || c.energy >= pioneerFallback)
       ) {
         // Chercher un partenaire compatible : même espèce ou espèce proche (sauf grand écart morpho/écologique)
         let mate: Creature | null = null;
-        const mateRadius = g.size * 7.5 + 85 + (isWaterBiome ? 25 : 0);
+        const mateRadius = g.size * 7.5 + 85 + (isWaterBiome ? 25 : 0) + (g.diet >= 0.36 ? 90 : 0);
         let bestMateDistSq = mateRadius * mateRadius;
         const mMinCol = Math.max(0, Math.floor((c.x - mateRadius) / cGridCell));
         const mMaxCol = Math.min(cGridCols - 1, Math.floor((c.x + mateRadius) / cGridCell));
@@ -922,10 +1085,10 @@ export class CreatureSystem {
               const d2 = dx * dx + dy * dy;
               if (d2 >= bestMateDistSq) continue;
               const compatible =
-                other.speciesId === c.speciesId ||
-                (Math.abs(g.size - other.genome.size) <= 2.4 &&
-                  Math.abs(g.diet - other.genome.diet) <= 0.48 &&
-                  Math.abs(g.aquatic - other.genome.aquatic) <= 0.48);
+                Math.abs(g.diet - other.genome.diet) <= 0.2 &&
+                (other.speciesId === c.speciesId ||
+                  (Math.abs(g.size - other.genome.size) <= 2.4 &&
+                    Math.abs(g.aquatic - other.genome.aquatic) <= 0.48));
               if (compatible) {
                 bestMateDistSq = d2;
                 mate = other;
@@ -958,8 +1121,8 @@ export class CreatureSystem {
           baseGeneration = Math.max(c.generation, mate.generation);
           this.sexualBirthCount += 1;
         } else if (
-          c.energy >= fallbackThreshold &&
-          rng.next() < (creatures.length < 16 ? 0.05 : 0.0018)
+          c.energy >= pioneerFallback &&
+          rng.next() < (creatures.length < 16 ? 0.05 : g.diet >= 0.28 ? 0.012 : 0.0018)
         ) {
           // Repli asexué d'urgence rare et coûteux : moteur pionnier de spéciation si aucun partenaire
           childEnergy = c.energy * 0.32;
@@ -1015,6 +1178,15 @@ export class CreatureSystem {
             lastHidden: new Float32Array(BRAIN_HIDDEN),
             lastOutputs: new Float32Array(BRAIN_OUTPUTS),
           });
+          if (childGenome.aquatic >= 0.5) {
+            waterLiving += 1;
+            if (childGenome.diet >= 0.35) waterPredators += 1;
+            else waterPrey += 1;
+          } else {
+            landLiving += 1;
+            if (childGenome.diet >= 0.35) landPredators += 1;
+            else landPrey += 1;
+          }
         }
       }
     }
@@ -1026,7 +1198,7 @@ export class CreatureSystem {
       if (c.energy > 0 && c.age < c.maxAge) {
         creatures[writeIdx++] = c;
       } else {
-        const carcassEnergy = Math.max(0, c.energy) * 0.55 + 0.12 * (c.genome.size / 5.0);
+        const carcassEnergy = Math.max(0, c.energy) * 0.6 + 0.55 * (c.genome.size / 4.8);
         this.carcasses.push({
           x: c.x,
           y: c.y,
@@ -1036,6 +1208,16 @@ export class CreatureSystem {
       }
     }
     creatures.length = writeIdx;
+
+    // 11b. Purge des effets visuels de morsure expirés
+    let effectWrite = 0;
+    for (let i = 0; i < this.biteEffects.length; i += 1) {
+      const ev = this.biteEffects[i];
+      if (tick - ev.tick <= BITE_EFFECT_DURATION_TICKS) {
+        this.biteEffects[effectWrite++] = ev;
+      }
+    }
+    this.biteEffects.length = effectWrite;
 
     // 12. Compacter les plantes consommées et décomposer les carcasses
     plants.compactConsumed();
@@ -1228,9 +1410,11 @@ export class CreatureSystem {
     this.carcassGrid = new SpatialGrid(worldW, worldH, 36);
     this.creatureGrid = new SpatialGrid(worldW, worldH, 36);
     this.maxCreatures = MAP_SIZE_DIMENSIONS[config.mapSize].maxCreatures;
+    this.computeHabitatCaps(terrain);
 
     this.species.restore(data.species);
     this.nextId = data.nextId;
+    this.biteEffects = [];
     this.sexualBirthCount = data.birthStats?.sexual ?? 0;
     this.asexualBirthCount = data.birthStats?.asexual ?? 0;
 

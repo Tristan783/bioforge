@@ -67,6 +67,15 @@ export type MapSizePreset = 'small' | 'medium' | 'large';
 
 export type LifeOrigin = 'mixed' | 'land' | 'ocean';
 
+export type InitialFaunaMode = 'complete' | 'herbivores';
+
+export interface BiteEffect {
+  x: number;
+  y: number;
+  tick: number;
+  killed: boolean;
+}
+
 export type TerrainViewMode = 'biome' | 'elevation' | 'temperature' | 'humidity';
 
 export type ClimateEventType =
@@ -206,6 +215,8 @@ export interface SimulationConfig {
   mapSize: MapSizePreset;
   /** Origine de la vie au démarrage : mixte (terre+mer), terre seule ou océan primitif */
   lifeOrigin: LifeOrigin;
+  /** Composition de la faune initiale : complète (avec prédateurs) ou herbivores seuls */
+  initialFauna: InitialFaunaMode;
   /** Niveau de la mer dans [0.25 .. 0.65] */
   seaLevel: number;
   /** Intensité du relief / montagnes dans [0.5 .. 1.8] */
@@ -350,6 +361,7 @@ export interface SimulationSnapshot {
   carcassCount: number;
   /** Buffer plat : [x, y, decayRatio] × carcassCount */
   carcassBuffer: Float32Array;
+  biteEffects: BiteEffect[];
   activeSpeciesCount: number;
   totalSpeciesCount: number;
   maxGeneration: number;
@@ -390,6 +402,7 @@ export const DEFAULT_SIMULATION_CONFIG: SimulationConfig = {
   seed: 'bioforge-alpha',
   mapSize: 'medium',
   lifeOrigin: 'mixed',
+  initialFauna: 'complete',
   seaLevel: 0.42,
   mountainStrength: 1.0,
   baseTemperature: 16,

@@ -439,6 +439,9 @@ export class CanvasRenderer {
       if (snap.creatureCount > 0) {
         this.drawCreatures(ctx, snap);
       }
+      if (snap.biteEffects.length > 0) {
+        this.drawBiteEffects(ctx, snap);
+      }
       if (this.overlays.energyBars && snap.creatureCount > 0) {
         this.drawEnergyBars(ctx, snap);
       }
@@ -970,6 +973,44 @@ export class CanvasRenderer {
 
       ctx.restore();
     }
+  }
+
+  private drawBiteEffects(ctx: CanvasRenderingContext2D, snapshot: SimulationSnapshot): void {
+    const duration = 18;
+    const invZoom = 1 / this.camera.zoom;
+
+    ctx.save();
+    for (let i = 0; i < snapshot.biteEffects.length; i += 1) {
+      const ev = snapshot.biteEffects[i];
+      const age = snapshot.tick - ev.tick;
+      if (age < 0 || age > duration) continue;
+
+      const t = age / duration;
+      const alpha = (1 - t) * (ev.killed ? 0.9 : 0.72);
+      const radius = 4 + t * (ev.killed ? 15 : 10);
+
+      ctx.strokeStyle = ev.killed
+        ? `rgba(244, 63, 94, ${alpha})`
+        : `rgba(251, 113, 133, ${alpha})`;
+      ctx.lineWidth = (ev.killed ? 2.1 : 1.5) * invZoom * (1 - t * 0.45);
+      ctx.beginPath();
+      ctx.arc(ev.x, ev.y, radius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (t < 0.45) {
+        const sparkAlpha = (1 - t / 0.45) * (ev.killed ? 0.95 : 0.75);
+        const r = (ev.killed ? 6.5 : 4.5) * (0.7 + t);
+        ctx.strokeStyle = `rgba(254, 205, 211, ${sparkAlpha})`;
+        ctx.lineWidth = (ev.killed ? 1.8 : 1.2) * invZoom;
+        ctx.beginPath();
+        ctx.moveTo(ev.x - r, ev.y - r);
+        ctx.lineTo(ev.x + r, ev.y + r);
+        ctx.moveTo(ev.x + r, ev.y - r);
+        ctx.lineTo(ev.x - r, ev.y + r);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
   }
 
   private drawEnergyBars(ctx: CanvasRenderingContext2D, snapshot: SimulationSnapshot): void {

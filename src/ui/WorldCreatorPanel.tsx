@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import {
   MAP_SIZE_DIMENSIONS,
+  type InitialFaunaMode,
   type LifeOrigin,
   type MapSizePreset,
   type SimulationConfig,
@@ -33,6 +34,15 @@ const LIFE_ORIGINS: { id: LifeOrigin; label: string; title: string }[] = [
   { id: 'mixed', label: 'Mixte', title: 'Espèces terrestres et marines dès le départ' },
   { id: 'land', label: 'Terre', title: 'Uniquement sur terre au départ' },
   { id: 'ocean', label: 'Océan', title: 'Vie marine primitive au départ (sortie des eaux)' },
+];
+
+const INITIAL_FAUNA_MODES: { id: InitialFaunaMode; label: string; title: string }[] = [
+  { id: 'complete', label: 'Complète', title: 'Herbivores et prédateurs fondateurs' },
+  {
+    id: 'herbivores',
+    label: 'Herbivores seuls',
+    title: 'Aucun prédateur au départ : émergence naturelle',
+  },
 ];
 
 const VIEW_MODES: { id: TerrainViewMode; label: string }[] = [
@@ -200,6 +210,30 @@ export function WorldCreatorPanel({
               className={`rounded-lg py-1 text-xs font-medium transition ${
                 config.lifeOrigin === opt.id
                   ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/50'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Faune initiale */}
+      <div className="mb-3">
+        <span className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-400">
+          Faune initiale
+        </span>
+        <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-950/70 p-1">
+          {INITIAL_FAUNA_MODES.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => onChangeConfig({ initialFauna: opt.id })}
+              title={opt.title}
+              className={`rounded-lg py-1 text-xs font-medium transition ${
+                config.initialFauna === opt.id
+                  ? 'bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/50'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >

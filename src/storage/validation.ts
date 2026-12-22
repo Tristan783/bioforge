@@ -4,6 +4,7 @@ import {
   MAP_SIZE_DIMENSIONS,
   SAVE_FORMAT_VERSION,
   resolveConfigDimensions,
+  type InitialFaunaMode,
   type LifeOrigin,
   type MapSizePreset,
   type SerializedWorldState,
@@ -65,11 +66,15 @@ function validateConfig(raw: unknown): SimulationConfig {
     throw new Error('Paramètre "autoReseed" invalide.');
   }
 
+  const initialFauna: InitialFaunaMode =
+    raw.initialFauna === 'herbivores' ? 'herbivores' : 'complete';
+
   return resolveConfigDimensions(
     {
       seed: raw.seed,
       mapSize: raw.mapSize,
       lifeOrigin: raw.lifeOrigin,
+      initialFauna,
       seaLevel: raw.seaLevel as number,
       mountainStrength: raw.mountainStrength as number,
       baseTemperature: raw.baseTemperature as number,

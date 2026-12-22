@@ -190,9 +190,81 @@ Ce document découpe la construction de **BioForge** en étapes progressives. Ch
 
 ---
 
-## Idées post-v1 (Extensions futures)
+# BioForge v2 — Biologie, Cerveaux & Évolution avancée (Steps 11 → 16)
 
-Conservées pour plus tard (voir section 6 de [SPEC.md](./SPEC.md)) :
-- Mémoire récurrente dans les cerveaux
-- Pathogènes / maladies
-- Export timelapse
+Après la **v1.0.0** (Steps 0 → 10), la v2 approfondit la richesse biologique et évolutive de la simulation.
+
+---
+
+## Step 11 — Refonte Prédation & Chaîne trophique *(Terminé)*
+
+**Objectif :** Lever les 5 verrous qui empêchent les prédateurs de survivre et d'émerger sur la durée, pour obtenir de vrais cycles proies/prédateurs et une rampe évolutive continue **Herbivore → Charognard/Omnivore → Prédateur**.
+
+- [x] Carcasses plus nutritives et durables avec **odorat 360°** (`2.4 × visionRange`, pont évolutif charognard dès `diet >= 0.16`)
+- [x] Courbes trophiques continues (plateau herbivore neutre jusqu'à `0.22`, chasse progressive dès `diet >= 0.36`, portée de repérage étendue)
+- [x] Équilibre chasse vs fuite, quotas séparés Terre/Mer, territorialité et plafond `predCap` indexé sur le nombre de proies de chaque milieu
+- [x] Suppression du biais reproductif/métabolique vers `diet = 0 %` et isolement reproductif strict sur `diet` (`<= 0.20`, y compris intra-espèce)
+- [x] Effet visuel de flash de morsure sur Canvas 2D (`biteEffects`)
+- [x] Option **Faune initiale** (`Complète` / `Herbivores seuls`) dans `WorldCreatorPanel`, paramètre URL `?fauna=...` et rétrocompatibilité v4
+
+**Critère de validation :** Sur carte *Moyenne*, en mode *Complète*, herbivores, omnivores et carnivores coexistent durablement sur 10–15 ans (terre + mer, `SEX % >= 80 %`) ; en mode *Herbivores seuls*, des omnivores/charognards puis des prédateurs émergent spontanément ; les flashs rouges de morsure sont visibles en direct.
+
+---
+
+## Step 12 — Cerveau v2 : Mémoire récurrente & Vie sociale *(En cours)*
+
+**Objectif :** Donner aux créatures une mémoire interne multi-échelles et la perception de leurs congénères pour faire émerger poursuites tenaces, patrouilles, bancs de poissons, troupeaux défensifs et chasses en meute.
+
+- [ ] 3 neurones de mémoire *leaky* dédiés (~0,5 s, ~2 s, ~6 s) dans `brain.ts` et visualisés dans l'inspecteur neuronal
+- [ ] Capteurs sensoriels de congénères (distance/angle du voisin de même espèce, densité d'alliés proches)
+- [ ] Synergie avec les phéromones et interactions de groupe (défense en troupeau, attaque en meute)
+
+---
+
+## Step 13 — Co-évolution morphologique : Camouflage, Carapace & Épines/Venin *(À faire)*
+
+**Objectif :** Introduire 3 stratégies anti-prédateurs visibles directement sur les silhouettes et créer une vraie course aux armements évolutive.
+
+- [ ] Camouflage adaptatif basé sur le contraste entre la teinte (`hue`) de la créature et son biome (avec bascule d'affichage *Couleurs naturelles / par espèce*)
+- [ ] Carapace / armure (`armor`) réduisant les dégâts reçus au prix du poids et de la vitesse
+- [ ] Épines / venin (`toxin` & aposématisme) blessant l'attaquant lors d'une morsure
+- [ ] Rendu visuel distinctif et courbes de suivi dans l'Observatoire
+
+---
+
+## Step 14 — Stades de vie : Œufs (`Ovipare ↔ Vivipare`) & Juvéniles *(À faire)*
+
+**Objectif :** Remplacer la naissance à taille adulte par un vrai cycle de développement avec un compromis évolutif entre ponte d'œufs et viviparité.
+
+- [ ] Trait génétique continu `oviparity` (`Ovipare` ↔ `Vivipare`)
+- [ ] Ponte, incubation et prédation opportuniste des œufs
+- [ ] Croissance progressive des juvéniles jusqu'à la maturité sexuelle
+
+---
+
+## Step 15 — Cycle des nutriments & Surpâturage *(À faire)*
+
+**Objectif :** Rendre la fertilité du sol et des océans dynamique pour provoquer des migrations naturelles et des zones refuges.
+
+- [ ] Épuisement local de la fertilité sous le surpâturage et régénération lente
+- [ ] Enrichissement local du sol/fond marin par la décomposition des carcasses
+- [ ] Calque d'affichage *Fertilité* sur la carte
+
+---
+
+## Step 16 — Pathogènes, Souches évolutives & Immunité *(À faire)*
+
+**Objectif :** Dynamiser les écosystèmes matures grâce à des vagues épidémiques naturelles régulées par la sélection génétique et l'immunité collective.
+
+- [ ] Souches microbiennes émergentes en zone surpeuplée ou autour des carcasses (contagion, virulence, légères mutations)
+- [ ] Gène d'immunité (`immunity`) avec coût métabolique permanent + immunité acquise après guérison
+- [ ] Calque visuel *Épidémies* et déclenchement optionnel dans `EventsMenu`
+
+---
+
+## Idées hors scope v2 (Pistes ultérieures)
+
+Conservées pour plus tard :
+- Export timelapse vidéo (WebM / GIF) & chronique évolutive automatique
+- Cycle Jour / Nuit & niches nocturnes
+- Mode Laboratoire (espèces invasives `.species.json`, éditeur de génome, pinceaux de terrain)

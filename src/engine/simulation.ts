@@ -321,6 +321,7 @@ export class Simulation {
       next.seed !== this.config.seed ||
       next.mapSize !== this.config.mapSize ||
       next.lifeOrigin !== this.config.lifeOrigin ||
+      next.initialFauna !== this.config.initialFauna ||
       next.seaLevel !== this.config.seaLevel ||
       next.mountainStrength !== this.config.mountainStrength ||
       next.baseTemperature !== this.config.baseTemperature ||
@@ -410,6 +411,7 @@ export class Simulation {
       creatureBuffer: headlessActive ? new Float32Array(0) : this.creatures.packCreatureBuffer(),
       carcassCount: this.creatures.carcassCount,
       carcassBuffer: headlessActive ? new Float32Array(0) : this.creatures.packCarcassBuffer(),
+      biteEffects: headlessActive ? [] : this.creatures.getRecentBiteEffects(this.tickCount),
       activeSpeciesCount: this.creatures.activeSpecies,
       totalSpeciesCount: this.creatures.totalSpecies,
       maxGeneration: this.creatures.highestGeneration,
