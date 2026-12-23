@@ -7,6 +7,7 @@ export interface ObservationOverlays {
   trails: boolean;
   energyBars: boolean;
   pheromones: boolean;
+  socialLinks: boolean;
 }
 
 export interface InspectedCreatureDetail {
@@ -30,6 +31,8 @@ export interface InspectedCreatureDetail {
   diet: number;
   optimalTemp: number;
   aquatic: number;
+  nearbyKinCount: number;
+  memory: number[];
   inputs: number[];
   hidden: number[];
   outputs: number[];
@@ -356,7 +359,7 @@ export interface SimulationSnapshot {
   /** Buffer plat : [x, y, energy, kind] × plantCount (4 floats par plante) */
   plantBuffer: Float32Array;
   creatureCount: number;
-  /** Buffer plat : [x, y, angle, size, energyRatio, hue, swimPhase, diet, id, visionRange, visionFov, aquatic] × creatureCount */
+  /** Buffer plat : [x, y, angle, size, energyRatio, hue, swimPhase, diet, id, visionRange, visionFov, aquatic, speciesId] × creatureCount */
   creatureBuffer: Float32Array;
   carcassCount: number;
   /** Buffer plat : [x, y, decayRatio] × carcassCount */
@@ -419,10 +422,10 @@ export const DEFAULT_SIMULATION_CONFIG: SimulationConfig = {
 export const BASE_TICKS_PER_SECOND = 60;
 export const TICKS_PER_YEAR = 7200; // 2 minutes par année à ×1 (30 s par saison)
 export const PLANT_STRIDE = 4; // [x, y, energy, kind]
-export const CREATURE_STRIDE = 12; // [x, y, angle, size, energyRatio, hue, swimPhase, diet, id, visionRange, visionFov, aquatic]
+export const CREATURE_STRIDE = 13; // [x, y, angle, size, energyRatio, hue, swimPhase, diet, id, visionRange, visionFov, aquatic, speciesId]
 export const CARCASS_STRIDE = 3; // [x, y, decayRatio]
 
-export const SAVE_FORMAT_VERSION = 4 as const;
+export const SAVE_FORMAT_VERSION = 5 as const;
 
 export interface SerializedBrain {
   wIH: number[];
@@ -472,6 +475,8 @@ export interface SerializedCreature {
   speciesId: number;
   generation: number;
   offspringCount: number;
+  nearbyKinCount?: number;
+  memory?: number[];
   lastInputs?: number[];
   lastHidden?: number[];
   lastOutputs?: number[];

@@ -1,34 +1,34 @@
 import type { SerializedBrain } from '../shared/types';
 import type { SeededRng } from './rng';
 
-export const BRAIN_INPUTS = 22;
-export const BRAIN_HIDDEN = 12;
-export const BRAIN_OUTPUTS = 6;
+export const BRAIN_INPUTS = 28;
+export const BRAIN_HIDDEN = 14;
+export const BRAIN_OUTPUTS = 9;
+export const BRAIN_MEMORY_SIZE = 3;
 
 /**
- * Index des 22 entrées sensorielles :
- * 0: proximité herbe / plante basse [0..1]
- * 1: angle relatif herbe / plante basse [-1..1]
- * 2: proximité proie / carcasse [0..1]
- * 3: angle relatif proie / carcasse [-1..1]
- * 4: proximité danger / prédateur [0..1]
- * 5: angle relatif danger [-1..1]
- * 6: énergie normalisée [0..1]
- * 7: alerte milieu hostile / bordure [-1..1]
- * 8: inconfort thermique local [-1..1] (<0 trop froid, >0 trop chaud)
- * 9: gradient thermique avant [-1..1] (+ = plus chaud devant)
- * 10: gradient thermique latéral [-1..1] (+ = plus chaud à droite)
- * 11: pente d'altitude avant [-1..1] (+ = montée devant, - = descente)
- * 12: signal saisonnier sin (photopériode [-1..1])
- * 13: signal saisonnier cos (photopériode [-1..1])
- * 14: proximité grand buisson vivace [0..1]
- * 15: angle relatif grand buisson vivace [-1..1]
- * 16: proximité flore aquatique (algue / plancton) [0..1]
- * 17: angle relatif flore aquatique [-1..1]
- * 18: intensité phéromone verte locale [0..1]
- * 19: gradient phéromone verte (droite - gauche) [-1..1]
- * 20: intensité phéromone rouge locale [0..1]
- * 21: gradient phéromone rouge (droite - gauche) [-1..1]
+ * Constantes de décroissance douce (*leaky integration*) par tick (60 ticks/s) :
+ * - Courte (~0,5 s) : 1 / 22 ticks ≈ 0.045
+ * - Moyenne (~2 s) : 1 / 85 ticks ≈ 0.012
+ * - Longue (~6 s) : 1 / 250 ticks ≈ 0.004
+ */
+export const MEMORY_ALPHA: readonly [number, number, number] = [0.045, 0.012, 0.004];
+
+export const MEMORY_LABELS: readonly string[] = [
+  'Courte (~0,5 s)',
+  'Moyenne (~2 s)',
+  'Longue (~6 s)',
+];
+
+/**
+ * Index des 28 entrées sensorielles :
+ * 0..21 : vision, énergie, climat, saisons, 3 canaux plantes, phéromones
+ * 22: proximité du congénère (même espèce) le plus proche [0..1]
+ * 23: angle relatif du congénère le plus proche [-1..1]
+ * 24: densité locale d'alliés de même espèce [0..1]
+ * 25: mémoire courte réinjectée (~0,5 s) [-1..1]
+ * 26: mémoire moyenne réinjectée (~2 s) [-1..1]
+ * 27: mémoire longue réinjectée (~6 s) [-1..1]
  */
 export const enum BrainInput {
   PlantProx = 0,
@@ -53,13 +53,19 @@ export const enum BrainInput {
   PheroGreenGrad = 19,
   PheroRedHere = 20,
   PheroRedGrad = 21,
+  KinProx = 22,
+  KinAngle = 23,
+  KinDensity = 24,
+  MemShort = 25,
+  MemMid = 26,
+  MemLong = 27,
 }
 
 export const BRAIN_INPUT_LABELS: readonly string[] = [
   'Herbe (dist.)',
   'Herbe (angle)',
-  'Proie/Viande (dist.)',
-  'Proie/Viande (angle)',
+  'Proie/Viande (d)',
+  'Proie/Viande (a)',
   'Danger (dist.)',
   'Danger (angle)',
   'Énergie',
@@ -78,16 +84,25 @@ export const BRAIN_INPUT_LABELS: readonly string[] = [
   'Phéro. V (dir.)',
   'Phéro. R (local)',
   'Phéro. R (dir.)',
+  'Congénère (dist.)',
+  'Congénère (angle)',
+  'Densité alliés',
+  'Mém. courte',
+  'Mém. moyenne',
+  'Mém. longue',
 ];
 
 /**
- * Index des 6 sorties motrices :
+ * Index des 9 sorties motrices & internes :
  * 0: rotation [-1..1]
  * 1: accélération / vitesse voulue [0..1]
  * 2: volonté de mordre / manger / attaquer [-1..1]
  * 3: volonté de se reproduire [-1..1]
  * 4: émission phéromone verte (piste / attraction) [0..1]
  * 5: émission phéromone rouge (alarme / danger) [0..1]
+ * 6: écriture mémoire courte (~0,5 s) [-1..1]
+ * 7: écriture mémoire moyenne (~2 s) [-1..1]
+ * 8: écriture mémoire longue (~6 s) [-1..1]
  */
 export const enum BrainOutput {
   Turn = 0,
@@ -96,6 +111,9 @@ export const enum BrainOutput {
   Reproduce = 3,
   EmitGreen = 4,
   EmitRed = 5,
+  MemShortWrite = 6,
+  MemMidWrite = 7,
+  MemLongWrite = 8,
 }
 
 export const BRAIN_OUTPUT_LABELS: readonly string[] = [
@@ -105,20 +123,23 @@ export const BRAIN_OUTPUT_LABELS: readonly string[] = [
   'Reproduction',
   'Émettre Vert',
   'Émettre Rouge',
+  'Mém. courte',
+  'Mém. moyenne',
+  'Mém. longue',
 ];
 
 /**
- * Réseau de neurones léger (12 -> 8 -> 4) stocké en tableaux typés plats
- * pour garantir une exécution rapide en ×50 sans allocations.
+ * Réseau de neurones récurrent multi-échelles (28 -> 14 -> 9) stocké en tableaux typés plats
+ * pour garantir une exécution rapide en ×50 / Turbo sans allocations.
  */
 export interface NeuralBrain {
-  /** Poids Entrées -> Cachée (12 × 8 = 96) */
+  /** Poids Entrées -> Cachée (28 × 14) */
   wIH: Float32Array;
-  /** Biais couche cachée (8) */
+  /** Biais couche cachée (14) */
   bH: Float32Array;
-  /** Poids Cachée -> Sorties (8 × 4 = 32) */
+  /** Poids Cachée -> Sorties (14 × 9) */
   wHO: Float32Array;
-  /** Biais sorties (4) */
+  /** Biais sorties (9) */
   bO: Float32Array;
 }
 
@@ -128,8 +149,7 @@ function clampWeight(w: number): number {
 
 /**
  * Initialise un cerveau hybride : léger bruit aléatoire + instincts initiaux de survie
- * (chercher la nourriture adaptée au régime, éviter l'eau profonde, fuir le danger,
- * suivre ou éviter les gradients thermiques / de pente selon `thermalBias`).
+ * + légère graine sociale/mémoire laissant l'évolution sélectionner bancs, meutes et mémoire.
  */
 export function createStarterBrain(
   diet: number,
@@ -144,7 +164,7 @@ export function createStarterBrain(
   const bO = new Float32Array(BRAIN_OUTPUTS);
 
   for (let h = 0; h < BRAIN_HIDDEN; h += 1) {
-    const scaleIH = h >= 8 ? 0.07 : 0.22;
+    const scaleIH = h >= 8 ? 0.08 : 0.2;
     const row = h * BRAIN_INPUTS;
     for (let inp = 0; inp < BRAIN_INPUTS; inp += 1) {
       wIH[row + inp] = rng.range(-scaleIH, scaleIH);
@@ -154,7 +174,7 @@ export function createStarterBrain(
   for (let o = 0; o < BRAIN_OUTPUTS; o += 1) {
     const row = o * BRAIN_HIDDEN;
     for (let h = 0; h < BRAIN_HIDDEN; h += 1) {
-      const scaleHO = h >= 8 ? 0.07 : 0.22;
+      const scaleHO = h >= 8 || o >= 6 ? 0.08 : 0.2;
       wHO[row + h] = rng.range(-scaleHO, scaleHO);
     }
     bO[o] = rng.range(-0.1, 0.1);
@@ -230,11 +250,25 @@ export function createStarterBrain(
   setIH(BrainInput.TempDiscomfort, 7, -0.35 * thermalBias);
   setHO(7, BrainOutput.Thrust, 0.45);
 
+  // Neurone caché 8 : légère graine sociale (cohésion douce vers les congénères, mutable)
+  setIH(BrainInput.KinAngle, 8, rng.range(-0.12, 0.42));
+  setIH(BrainInput.KinProx, 8, rng.range(-0.1, 0.2));
+  setHO(8, BrainOutput.Turn, 0.45);
+
+  // Neurone caché 9 : légère graine de mémoire récurrente (danger / nourriture récente)
+  setIH(BrainInput.DangerProx, 9, rng.range(0.1, 0.45));
+  setIH(BrainInput.MeatProx, 9, rng.range(-0.35, -0.05));
+  setHO(9, BrainOutput.MemShortWrite, 0.65);
+  setHO(9, BrainOutput.MemMidWrite, 0.35);
+
   bO[BrainOutput.Thrust] = 0.25;
   bO[BrainOutput.Bite] = 0.15;
   bO[BrainOutput.Reproduce] = 0.35;
   bO[BrainOutput.EmitGreen] = -0.35;
   bO[BrainOutput.EmitRed] = -0.35;
+  bO[BrainOutput.MemShortWrite] = 0;
+  bO[BrainOutput.MemMidWrite] = 0;
+  bO[BrainOutput.MemLongWrite] = 0;
 
   return { wIH, bH, wHO, bO };
 }
@@ -301,7 +335,6 @@ export function crossoverBrain(
 
 /**
  * Évalue le réseau de neurones sans aucune allocation mémoire.
- * `outputs` reçoit : [turn (-1..1), thrust (0..1), bite (-1..1), reproduce (-1..1)].
  */
 export function evaluateBrain(
   brain: NeuralBrain,
@@ -333,6 +366,15 @@ export function evaluateBrain(
       o === BrainOutput.Thrust || o === BrainOutput.EmitGreen || o === BrainOutput.EmitRed
         ? (act + 1) * 0.5
         : act;
+  }
+}
+
+/** Intègre les 3 sorties de mémoire en place selon leur constante de temps (*leaky integration*). */
+export function updateMemoryState(memory: Float32Array, outputs: Float32Array): void {
+  for (let m = 0; m < BRAIN_MEMORY_SIZE; m += 1) {
+    const target = outputs[BrainOutput.MemShortWrite + m];
+    const next = memory[m] + (target - memory[m]) * MEMORY_ALPHA[m];
+    memory[m] = next < -1 ? -1 : next > 1 ? 1 : next;
   }
 }
 

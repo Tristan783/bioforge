@@ -13,10 +13,10 @@ import { SeededRng } from './rng';
 import { Simulation } from './simulation';
 
 describe('NeuralBrain (Step 4)', () => {
-  it('utilise une topologie 22 -> 12 -> 6, produit des sorties bornées et suit les instincts initiaux', () => {
-    expect(BRAIN_INPUTS).toBe(22);
-    expect(BRAIN_HIDDEN).toBe(12);
-    expect(BRAIN_OUTPUTS).toBe(6);
+  it('utilise une topologie 28 -> 14 -> 9, produit des sorties bornées et suit les instincts initiaux', () => {
+    expect(BRAIN_INPUTS).toBe(28);
+    expect(BRAIN_HIDDEN).toBe(14);
+    expect(BRAIN_OUTPUTS).toBe(9);
 
     const rng = new SeededRng('brain-instinct');
     const brain = createStarterBrain(0.1, rng);

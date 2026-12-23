@@ -211,17 +211,19 @@ Après la **v1.0.0** (Steps 0 → 10), la v2 approfondit la richesse biologique 
 
 ---
 
-## Step 12 — Cerveau v2 : Mémoire récurrente & Vie sociale *(En cours)*
+## Step 12 — Cerveau v2 : Mémoire récurrente & Vie sociale *(Terminé)*
 
 **Objectif :** Donner aux créatures une mémoire interne multi-échelles et la perception de leurs congénères pour faire émerger poursuites tenaces, patrouilles, bancs de poissons, troupeaux défensifs et chasses en meute.
 
-- [ ] 3 neurones de mémoire *leaky* dédiés (~0,5 s, ~2 s, ~6 s) dans `brain.ts` et visualisés dans l'inspecteur neuronal
-- [ ] Capteurs sensoriels de congénères (distance/angle du voisin de même espèce, densité d'alliés proches)
-- [ ] Synergie avec les phéromones et interactions de groupe (défense en troupeau, attaque en meute)
+- [x] 3 neurones de mémoire *leaky* dédiés (`Courte ~0,5 s`, `Moyenne ~2 s`, `Longue ~6 s`) dans `brain.ts` (`28 → 14 → 9`), visualisés par des jauges bidirectionnelles dans l'inspecteur neuronal
+- [x] Capteurs sensoriels 360° de congénères (`Congénère dist.`, `Congénère angle`, `Densité alliés`) + badge `En groupe (N) / Isolée`
+- [x] Interactions de groupe : défense en troupeau (−25 % dégâts) et chasse en meute (+25 % morsure), calque optionnel **Social** sur Canvas 2D et format de sauvegarde **v5**
+
+**Critère de validation :** Les 3 mémoires évoluent à des rythmes distincts dans l'inspecteur, les liens sociaux apparaissent clairement sur la carte, et l'écosystème reste équilibré sur le très long terme (ex. 50 herbivores pour 15 carnivores après 200 ans).
 
 ---
 
-## Step 13 — Co-évolution morphologique : Camouflage, Carapace & Épines/Venin *(À faire)*
+## Step 13 — Co-évolution morphologique : Camouflage, Carapace & Épines/Venin *(En cours)*
 
 **Objectif :** Introduire 3 stratégies anti-prédateurs visibles directement sur les silhouettes et créer une vraie course aux armements évolutive.
 

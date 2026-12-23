@@ -6,6 +6,7 @@ import {
   BRAIN_INPUT_LABELS,
   BRAIN_OUTPUTS,
   BRAIN_OUTPUT_LABELS,
+  MEMORY_LABELS,
 } from '../engine/brain';
 import { TICKS_PER_YEAR, type InspectedCreatureDetail } from '../shared/types';
 
@@ -49,22 +50,22 @@ function activationColor(value: number): string {
 
 function NeuralNetworkSvg({ creature }: { creature: InspectedCreatureDetail }) {
   const width = 304;
-  const height = 396;
+  const height = 492;
   const xIn = 104;
-  const xHid = 186;
-  const xOut = 252;
+  const xHid = 184;
+  const xOut = 248;
 
   const inPos = Array.from({ length: BRAIN_INPUTS }, (_, i) => ({
     x: xIn,
-    y: 13 + i * 16.8,
+    y: 12 + i * 17.2,
   }));
   const hidPos = Array.from({ length: BRAIN_HIDDEN }, (_, h) => ({
     x: xHid,
-    y: 26 + h * 31,
+    y: 24 + h * 34.2,
   }));
   const outPos = Array.from({ length: BRAIN_OUTPUTS }, (_, o) => ({
     x: xOut,
-    y: 56 + o * 54,
+    y: 38 + o * 51.5,
   }));
 
   return (
@@ -116,13 +117,17 @@ function NeuralNetworkSvg({ creature }: { creature: InspectedCreatureDetail }) {
       {/* Nœuds d'entrée + labels */}
       {inPos.map((p, i) => {
         const val = creature.inputs[i] ?? 0;
+        const isMemory = i >= 25;
+        const isSocial = i >= 22 && i <= 24;
         return (
           <g key={`in-${i}`}>
             <text
               x={p.x - 9}
               y={p.y + 3}
               textAnchor="end"
-              className="fill-slate-400 text-[8.5px]"
+              className={`text-[8.5px] ${
+                isMemory ? 'fill-violet-300' : isSocial ? 'fill-cyan-300' : 'fill-slate-400'
+              }`}
             >
               {BRAIN_INPUT_LABELS[i]}
             </text>
@@ -131,8 +136,8 @@ function NeuralNetworkSvg({ creature }: { creature: InspectedCreatureDetail }) {
               cy={p.y}
               r={4.5}
               fill={activationColor(val)}
-              stroke="#0f172a"
-              strokeWidth={1.2}
+              stroke={isMemory ? '#a78bfa' : isSocial ? '#22d3ee' : '#0f172a'}
+              strokeWidth={isMemory || isSocial ? 1.4 : 1.2}
             >
               <title>{`${BRAIN_INPUT_LABELS[i]} : ${val.toFixed(2)}`}</title>
             </circle>
@@ -161,6 +166,7 @@ function NeuralNetworkSvg({ creature }: { creature: InspectedCreatureDetail }) {
       {/* Nœuds de sortie + labels + valeur */}
       {outPos.map((p, o) => {
         const val = creature.outputs[o] ?? 0;
+        const isMemoryOut = o >= 6;
         return (
           <g key={`out-${o}`}>
             <circle
@@ -168,13 +174,17 @@ function NeuralNetworkSvg({ creature }: { creature: InspectedCreatureDetail }) {
               cy={p.y}
               r={6}
               fill={activationColor(val)}
-              stroke="#e2e8f0"
-              strokeOpacity={0.45}
-              strokeWidth={1.2}
+              stroke={isMemoryOut ? '#a78bfa' : '#e2e8f0'}
+              strokeOpacity={isMemoryOut ? 0.9 : 0.45}
+              strokeWidth={isMemoryOut ? 1.6 : 1.2}
             >
               <title>{`${BRAIN_OUTPUT_LABELS[o]} : ${val.toFixed(2)}`}</title>
             </circle>
-            <text x={p.x + 10} y={p.y - 1} className="fill-slate-200 text-[9px] font-medium">
+            <text
+              x={p.x + 10}
+              y={p.y - 1}
+              className={`text-[9px] font-medium ${isMemoryOut ? 'fill-violet-200' : 'fill-slate-200'}`}
+            >
               {BRAIN_OUTPUT_LABELS[o]}
             </text>
             <text x={p.x + 10} y={p.y + 9} className="fill-slate-400 font-mono text-[8px]">
@@ -263,6 +273,22 @@ export function CreatureInspector({
             <span className={`rounded-md px-2 py-0.5 text-[11px] font-medium ring-1 ${habitatBadge.className}`}>
               {habitatBadge.label} ({Math.round(creature.aquatic * 100)}%)
             </span>
+            <span
+              className={`rounded-md px-2 py-0.5 text-[11px] font-medium ring-1 ${
+                creature.nearbyKinCount > 0
+                  ? 'bg-cyan-500/20 text-cyan-300 ring-cyan-500/40'
+                  : 'bg-slate-800/70 text-slate-400 ring-slate-700/60'
+              }`}
+              title={
+                creature.nearbyKinCount > 0
+                  ? 'Bonus de groupe actif (défense troupeau ou attaque meute)'
+                  : 'Aucun congénère proche'
+              }
+            >
+              {creature.nearbyKinCount > 0
+                ? `En groupe (${creature.nearbyKinCount + 1})`
+                : 'Isolée'}
+            </span>
           </div>
           <span className="font-mono text-[11px] text-slate-300">
             Énergie {energyPct}%
@@ -321,6 +347,39 @@ export function CreatureInspector({
               </span>
             </div>
           ))}
+        </div>
+      </div>
+
+      {/* Mémoire interne récurrente (3 échelles) */}
+      <div className="mb-3 rounded-xl border border-violet-500/25 bg-slate-950/50 p-2">
+        <span className="mb-1.5 block text-[10px] font-medium uppercase tracking-wider text-violet-300">
+          Mémoire interne (récurrente)
+        </span>
+        <div className="space-y-1.5">
+          {MEMORY_LABELS.map((label, idx) => {
+            const val = Math.max(-1, Math.min(1, creature.memory?.[idx] ?? 0));
+            const pct = Math.round(Math.abs(val) * 50);
+            const isPos = val >= 0;
+            return (
+              <div key={label} className="flex items-center gap-2 text-[10.5px]">
+                <span className="w-24 shrink-0 text-slate-400">{label}</span>
+                <div className="relative h-2 flex-1 overflow-hidden rounded-full bg-slate-800">
+                  <div className="absolute inset-y-0 left-1/2 w-px bg-slate-600/80" />
+                  <div
+                    className={`absolute inset-y-0 ${isPos ? 'bg-emerald-400' : 'bg-sky-400'}`}
+                    style={
+                      isPos
+                        ? { left: '50%', width: `${pct}%` }
+                        : { right: '50%', width: `${pct}%` }
+                    }
+                  />
+                </div>
+                <span className="w-10 text-right font-mono text-[10px] text-slate-300">
+                  {val >= 0 ? `+${val.toFixed(2)}` : val.toFixed(2)}
+                </span>
+              </div>
+            );
+          })}
         </div>
       </div>
 

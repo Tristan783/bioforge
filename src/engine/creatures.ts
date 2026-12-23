@@ -18,6 +18,7 @@ import { getBiomeLocomotion } from './biomes';
 import {
   BRAIN_HIDDEN,
   BRAIN_INPUTS,
+  BRAIN_MEMORY_SIZE,
   BRAIN_OUTPUTS,
   BrainInput,
   BrainOutput,
@@ -27,6 +28,7 @@ import {
   evaluateBrain,
   mutateBrain,
   serializeBrain,
+  updateMemoryState,
   type NeuralBrain,
 } from './brain';
 import {
@@ -61,6 +63,10 @@ export interface Creature {
   speciesId: number;
   generation: number;
   offspringCount: number;
+  /** Nombre de congénères (même espèce) proches au dernier tick */
+  nearbyKinCount: number;
+  /** Mémoire interne récurrente multi-échelles (courte, moyenne, longue) */
+  memory: Float32Array;
   /** Dernières entrées/activations cachées/sorties mémorisées pour l'inspecteur neuronal (Step 5) */
   lastInputs: Float32Array;
   lastHidden: Float32Array;
@@ -77,6 +83,16 @@ export interface Carcass {
 const CARCASS_DECAY_PER_TICK = 0.00038;
 const BITE_EFFECT_DURATION_TICKS = 18;
 const MAX_BITE_EFFECTS = 24;
+const SOCIAL_GROUP_RADIUS = 60;
+const SOCIAL_GROUP_RADIUS_SQ = SOCIAL_GROUP_RADIUS * SOCIAL_GROUP_RADIUS;
+
+export function computeHerdDefenseMult(preyKinCount: number): number {
+  return 1 - Math.min(0.25, Math.max(0, preyKinCount) * 0.08);
+}
+
+export function computePackAttackMult(attackerKinCount: number): number {
+  return 1 + Math.min(0.25, Math.max(0, attackerKinCount) * 0.125);
+}
 
 function normalizeAngle(a: number): number {
   let res = a;
@@ -421,6 +437,8 @@ export class CreatureSystem {
         speciesId: sp.id,
         generation: 1,
         offspringCount: 0,
+        nearbyKinCount: 0,
+        memory: new Float32Array(BRAIN_MEMORY_SIZE),
         lastInputs: new Float32Array(BRAIN_INPUTS),
         lastHidden: new Float32Array(BRAIN_HIDDEN),
         lastOutputs: new Float32Array(BRAIN_OUTPUTS),
@@ -715,6 +733,11 @@ export class CreatureSystem {
       let bestDangerRelAngle = 0;
       let hasDanger = false;
 
+      let bestKinDistSq = visionSq;
+      let bestKinRelAngle = 0;
+      let hasKin = false;
+      let nearbyKinCount = 0;
+
       {
         const queryRange = canHunt ? preyDetectRange : visionRange;
         const minCol = Math.max(0, Math.floor((c.x - queryRange) / cGridCell));
@@ -736,6 +759,18 @@ export class CreatureSystem {
               const dy = other.y - c.y;
               const d2 = dx * dx + dy * dy;
               if (d2 >= preyDetectSq) continue;
+
+              // Congénères (même espèce) : perception 360° de proximité pour bancs, troupeaux et meutes
+              if (other.speciesId === c.speciesId && d2 < visionSq) {
+                if (d2 <= SOCIAL_GROUP_RADIUS_SQ) {
+                  nearbyKinCount += 1;
+                }
+                if (d2 < bestKinDistSq) {
+                  bestKinDistSq = d2;
+                  bestKinRelAngle = normalizeAngle(Math.atan2(dy, dx) - c.angle);
+                  hasKin = true;
+                }
+              }
 
               const rel = normalizeAngle(Math.atan2(dy, dx) - c.angle);
               if (Math.abs(rel) > halfFov && d2 > closeCreatureSq) continue;
@@ -842,13 +877,24 @@ export class CreatureSystem {
         bestAquaIdx >= 0 ? 1 - Math.sqrt(bestAquaDistSq) / visionRange : 0;
       inputs[BrainInput.AquaPlantAngle] = bestAquaIdx >= 0 ? bestAquaRelAngle / Math.PI : 0;
 
+      c.nearbyKinCount = nearbyKinCount;
+
       const pheroSample = pheromones.sampleDirection(c.x, c.y, cosA, sinA, g.size * 2.5 + 10);
       inputs[BrainInput.PheroGreenHere] = pheroSample.greenHere;
       inputs[BrainInput.PheroGreenGrad] = pheroSample.greenGrad;
       inputs[BrainInput.PheroRedHere] = pheroSample.redHere;
       inputs[BrainInput.PheroRedGrad] = pheroSample.redGrad;
 
+      inputs[BrainInput.KinProx] = hasKin ? 1 - Math.sqrt(bestKinDistSq) / visionRange : 0;
+      inputs[BrainInput.KinAngle] = hasKin ? bestKinRelAngle / Math.PI : 0;
+      inputs[BrainInput.KinDensity] = Math.min(1, nearbyKinCount / 5);
+
+      inputs[BrainInput.MemShort] = c.memory[0];
+      inputs[BrainInput.MemMid] = c.memory[1];
+      inputs[BrainInput.MemLong] = c.memory[2];
+
       evaluateBrain(c.brain, inputs, c.lastHidden, c.lastOutputs);
+      updateMemoryState(c.memory, c.lastOutputs);
 
       const turnOut = c.lastOutputs[BrainOutput.Turn];
       const thrustOut = c.lastOutputs[BrainOutput.Thrust];
@@ -970,7 +1016,14 @@ export class CreatureSystem {
         const attackRange = g.size + prey.genome.size + 3.0;
         if (prey.energy > 0 && bestPreyDistSq <= attackRange * attackRange) {
           const huntFactor = Math.min(1, Math.max(0.22, (g.diet - 0.3) / 0.58));
-          const damage = (0.3 + g.diet * 0.46) * (g.size / 4.8) * (0.55 + 0.45 * huntFactor);
+          const packMult = computePackAttackMult(c.nearbyKinCount);
+          const herdMult = computeHerdDefenseMult(prey.nearbyKinCount);
+          const damage =
+            (0.3 + g.diet * 0.46) *
+            (g.size / 4.8) *
+            (0.55 + 0.45 * huntFactor) *
+            packMult *
+            herdMult;
           const drained = Math.min(prey.energy, damage);
           prey.energy -= damage;
           const killed = prey.energy <= 0;
@@ -1174,6 +1227,8 @@ export class CreatureSystem {
             speciesId: childSpeciesId,
             generation: baseGeneration + 1,
             offspringCount: 0,
+            nearbyKinCount: 0,
+            memory: new Float32Array(BRAIN_MEMORY_SIZE),
             lastInputs: new Float32Array(BRAIN_INPUTS),
             lastHidden: new Float32Array(BRAIN_HIDDEN),
             lastOutputs: new Float32Array(BRAIN_OUTPUTS),
@@ -1269,6 +1324,8 @@ export class CreatureSystem {
           diet: c.genome.diet,
           optimalTemp: c.genome.optimalTemp,
           aquatic: c.genome.aquatic,
+          nearbyKinCount: c.nearbyKinCount,
+          memory: Array.from(c.memory),
           inputs: Array.from(c.lastInputs),
           hidden: Array.from(c.lastHidden),
           outputs: Array.from(c.lastOutputs),
@@ -1316,7 +1373,7 @@ export class CreatureSystem {
 
   /**
    * Empaquette les créatures :
-   * [x, y, angle, size, energyRatio, hue, swimPhase, diet, id, visionRange, visionFov, aquatic] × N
+   * [x, y, angle, size, energyRatio, hue, swimPhase, diet, id, visionRange, visionFov, aquatic, speciesId] × N
    */
   packCreatureBuffer(): Float32Array {
     const buf = new Float32Array(this.creatures.length * CREATURE_STRIDE);
@@ -1335,6 +1392,7 @@ export class CreatureSystem {
       buf[base + 9] = c.genome.visionRange;
       buf[base + 10] = c.genome.visionFov;
       buf[base + 11] = c.genome.aquatic;
+      buf[base + 12] = c.speciesId;
     }
     return buf;
   }
@@ -1378,6 +1436,8 @@ export class CreatureSystem {
         speciesId: c.speciesId,
         generation: c.generation,
         offspringCount: c.offspringCount,
+        nearbyKinCount: c.nearbyKinCount,
+        memory: Array.from(c.memory),
         lastInputs: Array.from(c.lastInputs),
         lastHidden: Array.from(c.lastHidden),
         lastOutputs: Array.from(c.lastOutputs),
@@ -1446,6 +1506,8 @@ export class CreatureSystem {
       speciesId: raw.speciesId,
       generation: raw.generation,
       offspringCount: raw.offspringCount,
+      nearbyKinCount: raw.nearbyKinCount ?? 0,
+      memory: toFloat32(raw.memory, BRAIN_MEMORY_SIZE),
       lastInputs: toFloat32(raw.lastInputs, BRAIN_INPUTS),
       lastHidden: toFloat32(raw.lastHidden, BRAIN_HIDDEN),
       lastOutputs: toFloat32(raw.lastOutputs, BRAIN_OUTPUTS),

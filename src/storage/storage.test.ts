@@ -67,6 +67,9 @@ describe('Persistance & Déterminisme Step 6', () => {
       validateSerializedWorld({ format: 'bioforge-world', formatVersion: 3 }),
     ).toThrow(/Version de sauvegarde non supportée/);
     expect(() =>
+      validateSerializedWorld({ format: 'bioforge-world', formatVersion: 4 }),
+    ).toThrow(/Version de sauvegarde non supportée/);
+    expect(() =>
       validateSerializedWorld({ format: 'bioforge-world', formatVersion: 99 }),
     ).toThrow(/Version de sauvegarde non supportée/);
 

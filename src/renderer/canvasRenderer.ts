@@ -55,6 +55,7 @@ export class CanvasRenderer {
     trails: false,
     energyBars: false,
     pheromones: false,
+    socialLinks: false,
   };
   private pheromoneCanvas: HTMLCanvasElement | null = null;
   private pheromoneImageData: ImageData | null = null;
@@ -435,6 +436,9 @@ export class CanvasRenderer {
       }
       if (this.overlays.vision !== 'off' && snap.creatureCount > 0) {
         this.drawVisionCones(ctx, snap);
+      }
+      if (this.overlays.socialLinks && snap.creatureCount > 1) {
+        this.drawSocialLinks(ctx, snap);
       }
       if (snap.creatureCount > 0) {
         this.drawCreatures(ctx, snap);
@@ -823,6 +827,49 @@ export class CanvasRenderer {
       ctx.lineWidth = (isSelected ? 1.2 : 0.7) / this.camera.zoom;
       ctx.stroke();
     }
+  }
+
+  private drawSocialLinks(ctx: CanvasRenderingContext2D, snapshot: SimulationSnapshot): void {
+    const buf = snapshot.creatureBuffer;
+    const count = snapshot.creatureCount;
+    const maxDist = 68;
+    const maxDistSq = maxDist * maxDist;
+    const invZoom = 1 / this.camera.zoom;
+
+    ctx.save();
+    ctx.lineWidth = Math.max(0.8, 1.15 * invZoom);
+    ctx.lineCap = 'round';
+
+    for (let i = 0; i < count; i += 1) {
+      const bi = i * CREATURE_STRIDE;
+      const xi = buf[bi];
+      const yi = buf[bi + 1];
+      const hue = Math.round(buf[bi + 5]);
+      const spI = buf[bi + 12];
+      let drawn = 0;
+
+      for (let j = i + 1; j < count; j += 1) {
+        const bj = j * CREATURE_STRIDE;
+        if (buf[bj + 12] !== spI) continue;
+        const dx = buf[bj] - xi;
+        const dy = buf[bj + 1] - yi;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > maxDistSq) continue;
+
+        const t = 1 - Math.sqrt(d2) / maxDist;
+        const alpha = 0.16 + t * 0.42;
+        ctx.strokeStyle = `hsla(${hue}, 80%, 70%, ${alpha.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.moveTo(xi, yi);
+        ctx.lineTo(buf[bj], buf[bj + 1]);
+        ctx.stroke();
+
+        drawn += 1;
+        if (drawn >= 4) break;
+      }
+    }
+
+    ctx.restore();
   }
 
   private drawCreatures(ctx: CanvasRenderingContext2D, snapshot: SimulationSnapshot): void {

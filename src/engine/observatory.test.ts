@@ -40,18 +40,18 @@ describe('Observatoire & Inspection (Step 5)', () => {
     const snap0 = sim.getSnapshot(false, 1, 0);
     expect(snap0.creatureCount).toBeGreaterThan(0);
 
-    const firstId = snap0.creatureBuffer[8]; // index 8 = id dans CREATURE_STRIDE=11
+    const firstId = snap0.creatureBuffer[8]; // index 8 = id dans CREATURE_STRIDE=13
     expect(snap0.creatureBuffer.length).toBe(snap0.creatureCount * CREATURE_STRIDE);
 
     sim.setSelectedCreature(firstId);
     const snapSelected = sim.getSnapshot(false, 1, 0);
     expect(snapSelected.selectedCreature).not.toBeNull();
     expect(snapSelected.selectedCreature?.id).toBe(firstId);
-    expect(snapSelected.selectedCreature?.inputs).toHaveLength(22);
-    expect(snapSelected.selectedCreature?.hidden).toHaveLength(12);
-    expect(snapSelected.selectedCreature?.outputs).toHaveLength(6);
-    expect(snapSelected.selectedCreature?.wIH).toHaveLength(264);
-    expect(snapSelected.selectedCreature?.wHO).toHaveLength(72);
+    expect(snapSelected.selectedCreature?.inputs).toHaveLength(28);
+    expect(snapSelected.selectedCreature?.hidden).toHaveLength(14);
+    expect(snapSelected.selectedCreature?.outputs).toHaveLength(9);
+    expect(snapSelected.selectedCreature?.wIH).toHaveLength(392);
+    expect(snapSelected.selectedCreature?.wHO).toHaveLength(126);
 
     sim.setSelectedCreature(999999);
     const snapUnknown = sim.getSnapshot(false, 1, 0);

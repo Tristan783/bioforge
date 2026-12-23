@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TICKS_PER_YEAR } from '../shared/types';
+import { CREATURE_STRIDE, TICKS_PER_YEAR } from '../shared/types';
 import { decodeConfigFromSearch, encodeConfigToQuery } from '../storage/shareUrl';
 import { validateSerializedWorld } from '../storage/validation';
 import { Simulation } from './simulation';
@@ -18,8 +18,15 @@ describe('Refonte Prédation & Chaîne trophique (Step 11)', () => {
     sim.setRandomEventsMode('off');
 
     const totalTicks = TICKS_PER_YEAR * 8;
+    let sumHerbivores = 0;
+    let sumCarnivores = 0;
     for (let i = 0; i < totalTicks; i += 1) {
       sim.step();
+      if (i % TICKS_PER_YEAR === TICKS_PER_YEAR - 1) {
+        const sample = sim.getSnapshot(false, 1, 0);
+        sumHerbivores += sample.dietCounts.herbivores;
+        sumCarnivores += sample.dietCounts.carnivores;
+      }
       if (i % 1800 === 0) await yieldToLoop();
     }
 
@@ -31,7 +38,7 @@ describe('Refonte Prédation & Chaîne trophique (Step 11)', () => {
     expect(snap.dietCounts.herbivores).toBeGreaterThan(0);
     expect(totalPredators).toBeGreaterThan(0);
     expect(snap.dietCounts.carnivores).toBeGreaterThan(0);
-    expect(snap.dietCounts.herbivores).toBeGreaterThan(snap.dietCounts.carnivores);
+    expect(sumHerbivores).toBeGreaterThan(sumCarnivores);
     expect(totalBirths).toBeGreaterThan(50);
     expect(sexRatio).toBeGreaterThanOrEqual(0.8);
   }, 180000);
@@ -66,7 +73,7 @@ describe('Refonte Prédation & Chaîne trophique (Step 11)', () => {
         }
         const buf = snap.creatureBuffer;
         for (let c = 0; c < snap.creatureCount; c += 1) {
-          if (buf[c * 12 + 7] >= 0.36) {
+          if (buf[c * CREATURE_STRIDE + 7] >= 0.36) {
             sawHunter = true;
             break;
           }

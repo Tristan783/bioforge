@@ -6,6 +6,7 @@ import {
   FolderArchive,
   HelpCircle,
   Sparkles,
+  Users,
 } from 'lucide-react';
 import type { ObservationOverlays, VisionOverlayMode } from '../shared/types';
 
@@ -159,6 +160,20 @@ export function OverlayMenu({
         >
           <Sparkles className="h-3.5 w-3.5" />
           <span>Phéromones</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onChangeOverlays({ ...overlays, socialLinks: !overlays.socialLinks })}
+          className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium transition ${
+            overlays.socialLinks
+              ? 'bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40'
+              : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+          }`}
+          title="Afficher les liens entre congénères proches (troupeaux, bancs, meutes)"
+        >
+          <Users className="h-3.5 w-3.5" />
+          <span>Social</span>
         </button>
 
         <div className="h-5 w-px bg-slate-700/80" />

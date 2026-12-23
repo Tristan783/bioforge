@@ -56,6 +56,7 @@ const DEFAULT_OVERLAYS: ObservationOverlays = {
   trails: false,
   energyBars: false,
   pheromones: false,
+  socialLinks: false,
 };
 
 const AUTOSAVE_INTERVAL_MS = 30_000;
